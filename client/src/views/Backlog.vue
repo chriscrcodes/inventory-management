@@ -39,7 +39,13 @@
           v-if="backlogItems.length === 0"
           style="padding: 3rem; text-align: center"
         >
-          <p style="font-size: 1.125rem; color: #10b981; font-weight: 600">
+          <p
+            style="
+              font-size: 1.125rem;
+              color: var(--success-text);
+              font-weight: 600;
+            "
+          >
             ✓ No backlog items - all orders can be fulfilled!
           </p>
         </div>
@@ -77,7 +83,10 @@
                 <td>
                   <span
                     :style="{
-                      color: item.days_delayed > 7 ? '#ef4444' : '#f59e0b',
+                      color:
+                        item.days_delayed > 7
+                          ? 'var(--danger-text)'
+                          : 'var(--warning-text)',
                     }"
                   >
                     {{ item.days_delayed }} days

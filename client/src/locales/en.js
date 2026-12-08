@@ -413,4 +413,10 @@ export default {
     export: "Export",
     items: "items",
   },
+
+  // Theme
+  theme: {
+    switchToDark: "Switch to dark mode",
+    switchToLight: "Switch to light mode",
+  },
 };

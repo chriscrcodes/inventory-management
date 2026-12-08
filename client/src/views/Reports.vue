@@ -347,7 +347,7 @@ export default {
 
 <style scoped>
 .card {
-  background: white;
+  background: var(--surface);
   border-radius: 12px;
   padding: 1.5rem;
   margin-bottom: 1.5rem;
@@ -361,7 +361,7 @@ export default {
 .card-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--text);
   margin: 0;
 }
 
@@ -371,21 +371,21 @@ export default {
 }
 
 .reports-table th {
-  background: #f8fafc;
+  background: var(--surface-alt);
   padding: 0.75rem;
   text-align: left;
   font-weight: 600;
-  color: #64748b;
-  border-bottom: 2px solid #e2e8f0;
+  color: var(--muted);
+  border-bottom: 2px solid var(--border);
 }
 
 .reports-table td {
   padding: 0.75rem;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border);
 }
 
 .reports-table tr:hover {
-  background: #f8fafc;
+  background: var(--surface-alt);
 }
 
 .chart-container {
@@ -433,7 +433,7 @@ export default {
 .bar-label {
   margin-top: 0.5rem;
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--muted);
   text-align: center;
   transform: rotate(-45deg);
   white-space: nowrap;
@@ -448,7 +448,7 @@ export default {
 }
 
 .stat-card {
-  background: white;
+  background: var(--surface);
   border-radius: 12px;
   padding: 1.5rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
@@ -457,14 +457,14 @@ export default {
 
 .stat-label {
   font-size: 0.875rem;
-  color: #64748b;
+  color: var(--muted);
   margin-bottom: 0.5rem;
 }
 
 .stat-value {
   font-size: 1.875rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text);
 }
 
 .badge {
@@ -475,33 +475,33 @@ export default {
 }
 
 .badge.success {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-bg);
+  color: var(--success-fg);
 }
 
 .badge.warning {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-bg);
+  color: var(--warning-fg);
 }
 
 .badge.danger {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--danger-bg);
+  color: var(--danger-fg);
 }
 
 .positive-change {
-  color: #16a34a;
+  color: var(--success-text);
   font-weight: 600;
 }
 
 .negative-change {
-  color: #dc2626;
+  color: var(--danger-text);
   font-weight: 600;
 }
 
 .error {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--danger-soft);
+  color: var(--danger-fg);
   padding: 1rem;
   border-radius: 8px;
   margin: 1rem 0;
@@ -513,10 +513,10 @@ export default {
 
 .retry-btn {
   padding: 0.375rem 0.875rem;
-  border: 1px solid #991b1b;
+  border: 1px solid var(--danger-fg);
   border-radius: 6px;
-  background: white;
-  color: #991b1b;
+  background: var(--surface);
+  color: var(--danger-fg);
   font-weight: 600;
   cursor: pointer;
 }
@@ -524,6 +524,6 @@ export default {
 .empty {
   text-align: center;
   padding: 3rem;
-  color: #64748b;
+  color: var(--muted);
 }
 </style>
