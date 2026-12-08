@@ -7,6 +7,7 @@ export default {
     finance: "Finance",
     demandForecast: "Demand Forecast",
     restocking: "Restocking",
+    reports: "Reports",
     companyName: "Catalyst Components",
     subtitle: "Inventory Management System",
   },
@@ -360,6 +361,42 @@ export default {
     english: "English",
     japanese: "Japanese",
     selectLanguage: "Select Language",
+  },
+
+  // Reports
+  reports: {
+    title: "Performance Reports",
+    description: "View quarterly performance metrics and monthly trends",
+    quarterlyPerformance: "Quarterly Performance",
+    monthlyRevenueTrend: "Monthly Revenue Trend",
+    monthOverMonth: "Month-over-Month Analysis",
+    quarterLabel: "Q{quarter} {year}",
+    table: {
+      quarter: "Quarter",
+      totalOrders: "Total Orders",
+      totalRevenue: "Total Revenue",
+      avgOrderValue: "Avg Order Value",
+      fulfillmentRate: "Fulfillment Rate",
+      month: "Month",
+      orders: "Orders",
+      revenue: "Revenue",
+      change: "Change",
+      growthRate: "Growth Rate",
+    },
+    stats: {
+      totalRevenue: "Total Revenue",
+      avgMonthlyRevenue: "Avg Monthly Revenue",
+      totalOrders: "Total Orders",
+      bestQuarter: "Best Performing Quarter",
+    },
+    chartSummary:
+      "Bar chart of monthly revenue across {count} months. Highest: {peakMonth} at {peakValue}.",
+    loading: "Loading reports...",
+    loadError: "Failed to load reports. Please try again.",
+    retry: "Retry",
+    empty: "No report data matches the selected filters.",
+    notApplicable: "N/A",
+    none: "-",
   },
 
   // Common
