@@ -1,12 +1,25 @@
+import os
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 import itertools
 from datetime import date, datetime, timedelta
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
+from twin.router import router as twin_router
+from twin.stream import hub as twin_hub
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, submitted_orders, api_tasks
 
-app = FastAPI(title="Factory Inventory Management System")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # The Digital Twin simulation ticks only while someone is watching. Tests set
+    # TWIN_AUTOSTART=0 so no background task runs and they can drive it by hand.
+    if os.getenv("TWIN_AUTOSTART", "1") != "0":
+        twin_hub.start()
+    yield
+    await twin_hub.stop()
+
+app = FastAPI(title="Factory Inventory Management System", lifespan=lifespan)
 
 # Quarter mapping for date filtering
 QUARTER_MAP = {
@@ -47,6 +60,8 @@ def apply_filters(items: list, warehouse: Optional[str] = None, category: Option
         filtered = [item for item in filtered if item.get('status', '').lower() == status.lower()]
 
     return filtered
+
+app.include_router(twin_router)
 
 # CORS middleware
 app.add_middleware(

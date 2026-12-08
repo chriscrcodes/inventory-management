@@ -1,6 +1,7 @@
 """
 Pytest configuration and fixtures for backend API tests.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -11,6 +12,9 @@ from fastapi.testclient import TestClient
 server_path = Path(__file__).parent.parent.parent / "server"
 sys.path.insert(0, str(server_path))
 
+# Set before the app starts so no background simulation task runs during tests
+os.environ.setdefault("TWIN_AUTOSTART", "0")
+
 from main import app
 
 
@@ -20,7 +24,10 @@ def reset_submitted_orders():
     import mock_data
     mock_data.submitted_orders.clear()
     mock_data.api_tasks.clear()
+    from twin.stream import hub
+    hub.reset()
     yield
+    hub.reset()
     mock_data.submitted_orders.clear()
     mock_data.api_tasks.clear()
 
