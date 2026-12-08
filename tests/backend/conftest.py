@@ -14,6 +14,15 @@ sys.path.insert(0, str(server_path))
 from main import app
 
 
+@pytest.fixture(autouse=True)
+def reset_submitted_orders():
+    """Clear in-memory submitted orders around each test (mutate in place; main.py holds a reference)."""
+    import mock_data
+    mock_data.submitted_orders.clear()
+    yield
+    mock_data.submitted_orders.clear()
+
+
 @pytest.fixture
 def client():
     """Create a test client for the FastAPI application."""
