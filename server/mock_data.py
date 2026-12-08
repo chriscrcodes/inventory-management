@@ -40,5 +40,9 @@ purchase_orders = load_json_file('purchase_orders.json')
 # never rebind it, or the endpoints would keep seeing the old list.
 submitted_orders = []
 
+# Tasks created through the UI at runtime. In-memory only (resets on restart).
+# Same rule as submitted_orders: main.py imports it by name, so mutate in place.
+api_tasks = []
+
 # All data is now loaded from JSON files in the data/ directory
 # This allows for easier maintenance and updates of the sample data

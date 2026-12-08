@@ -16,11 +16,13 @@ from main import app
 
 @pytest.fixture(autouse=True)
 def reset_submitted_orders():
-    """Clear in-memory submitted orders around each test (mutate in place; main.py holds a reference)."""
+    """Clear in-memory runtime state (submitted orders, tasks) around each test (mutate in place; main.py holds references)."""
     import mock_data
     mock_data.submitted_orders.clear()
+    mock_data.api_tasks.clear()
     yield
     mock_data.submitted_orders.clear()
+    mock_data.api_tasks.clear()
 
 
 @pytest.fixture
