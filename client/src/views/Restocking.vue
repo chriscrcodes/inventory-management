@@ -352,8 +352,8 @@ export default {
 }
 
 .place-order {
-  background: #2563eb;
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary);
   border: none;
   border-radius: 6px;
   padding: 0.5rem 1.25rem;
@@ -363,11 +363,12 @@ export default {
 }
 
 .place-order:hover:not(:disabled) {
-  background: #1d4ed8;
+  background: var(--primary-hover);
 }
 
 .place-order:disabled {
-  background: #cbd5e1;
+  background: var(--border-strong);
+  color: var(--muted);
   cursor: not-allowed;
 }
 

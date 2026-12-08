@@ -467,7 +467,9 @@ export default {
 
   // Theme
   theme: {
-    switchToDark: "ダークモードに切り替え",
-    switchToLight: "ライトモードに切り替え",
+    label: "テーマ",
+    light: "ライト",
+    dark: "ダーク",
+    mission: "ミッションコントロール",
   },
 };

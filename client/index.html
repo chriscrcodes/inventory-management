@@ -5,13 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>
       // Set data-theme before first paint so a dark-mode user never sees a light flash
-      // while the Vue bundle loads. Keep the logic in sync with composables/useTheme.js.
+      // while the Vue bundle loads. This runs before the bundle, so it cannot import
+      // `themes` from composables/useTheme.js: keep the list below in sync with it.
       (function () {
         var t = null;
         try {
           t = localStorage.getItem("app-theme");
         } catch (e) {}
-        if (t !== "light" && t !== "dark") {
+        if (["light", "dark", "mission"].indexOf(t) === -1) {
           t =
             window.matchMedia &&
             window.matchMedia("(prefers-color-scheme: dark)").matches

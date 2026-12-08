@@ -416,7 +416,9 @@ export default {
 
   // Theme
   theme: {
-    switchToDark: "Switch to dark mode",
-    switchToLight: "Switch to light mode",
+    label: "Theme",
+    light: "Light",
+    dark: "Dark",
+    mission: "Mission Control",
   },
 };

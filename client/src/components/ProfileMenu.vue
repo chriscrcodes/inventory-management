@@ -294,8 +294,8 @@ const handleLogout = () => {
 
 .task-badge {
   margin-left: auto;
-  background: #2563eb;
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary);
   font-size: 0.75rem;
   font-weight: 600;
   padding: 0.125rem 0.5rem;

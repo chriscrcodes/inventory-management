@@ -48,52 +48,7 @@
           </router-link>
         </nav>
         <LanguageSwitcher />
-        <button
-          type="button"
-          class="theme-toggle"
-          :aria-pressed="theme === 'dark'"
-          :aria-label="themeLabel"
-          :title="themeLabel"
-          @click="toggleTheme"
-        >
-          <svg
-            v-if="theme === 'dark'"
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="10"
-              cy="10"
-              r="3.5"
-              stroke="currentColor"
-              stroke-width="1.5"
-            />
-            <path
-              d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-            />
-          </svg>
-          <svg
-            v-else
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M16.5 11.5A6.5 6.5 0 018.5 3.5a6.5 6.5 0 108 8z"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
+        <ThemeSwitcher />
         <ProfileMenu
           @show-profile-details="showProfileDetails = true"
           @show-tasks="showTasks = true"
@@ -126,12 +81,12 @@ import { ref, onMounted, computed } from "vue";
 import { api } from "./api";
 import { useAuth } from "./composables/useAuth";
 import { useI18n } from "./composables/useI18n";
-import { useTheme } from "./composables/useTheme";
 import FilterBar from "./components/FilterBar.vue";
 import ProfileMenu from "./components/ProfileMenu.vue";
 import ProfileDetailsModal from "./components/ProfileDetailsModal.vue";
 import TasksModal from "./components/TasksModal.vue";
 import LanguageSwitcher from "./components/LanguageSwitcher.vue";
+import ThemeSwitcher from "./components/ThemeSwitcher.vue";
 
 export default {
   name: "App",
@@ -141,17 +96,11 @@ export default {
     ProfileDetailsModal,
     TasksModal,
     LanguageSwitcher,
+    ThemeSwitcher,
   },
   setup() {
     const { currentUser } = useAuth();
     const { t } = useI18n();
-    const { theme, toggleTheme } = useTheme();
-    // Label describes the action the button will perform
-    const themeLabel = computed(() =>
-      theme.value === "dark"
-        ? t("theme.switchToLight")
-        : t("theme.switchToDark"),
-    );
     const showProfileDetails = ref(false);
     const showTasks = ref(false);
     const apiTasks = ref([]);
@@ -228,9 +177,6 @@ export default {
 
     return {
       t,
-      theme,
-      toggleTheme,
-      themeLabel,
       showProfileDetails,
       showTasks,
       tasks,
@@ -266,6 +212,11 @@ export default {
   --link: #2563eb;
   --primary: #2563eb;
   --primary-hover: #1d4ed8;
+  --on-primary: #ffffff; /* text on --primary / --primary-gradient fills */
+  --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --font-body:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
+    Ubuntu, Cantarell, sans-serif;
 
   --success-bg: #d1fae5;
   --success-soft: #f0fdf4;
@@ -308,6 +259,11 @@ export default {
   --link: #7db3fb;
   --primary: #2563eb; /* white text on it is 5.2:1 in both themes */
   --primary-hover: #1d4ed8;
+  --on-primary: #ffffff;
+  --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --font-body:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
+    Ubuntu, Cantarell, sans-serif;
 
   --success-bg: #0f3d2e;
   --success-soft: #0d2b21;
@@ -334,6 +290,60 @@ export default {
   --shadow: rgba(0, 0, 0, 0.5);
 }
 
+/*
+ * Mission Control: phosphor-green terminal. Near-black surfaces, green hairlines,
+ * pale-green text. Statuses stay distinguishable from the green accent: success
+ * is mint/teal, warning amber, danger red, info cyan. Every variable defined by
+ * the other palettes is defined here so nothing falls back to light values.
+ */
+[data-theme="mission"] {
+  color-scheme: dark;
+  --bg: #040905;
+  --surface: #09120b;
+  --surface-alt: #0d1a10;
+  --surface-hover: #12261a;
+  --border: #1a4a28;
+  --border-strong: #2b7d40;
+  --border-subtle: #10281a;
+  --text: #d9ffe8;
+  --text-2: #b4e9c7;
+  --muted: #7fc095;
+  --muted-2: #6aa97f;
+  --link: #39ff88;
+  --primary: #39ff88;
+  --primary-hover: #7dffae;
+  --on-primary: #02150a; /* near-black text: white on bright green would be ~1.3:1 */
+  --primary-gradient: #39ff88;
+  --font-body:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+    "Courier New", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo,
+    monospace;
+
+  --success-bg: #0a3a33;
+  --success-soft: #0a2a27;
+  --success-fg: #7ff5de;
+  --success-text: #2de2c4;
+  --success-border: #136a5d;
+  --warning-bg: #3d2a05;
+  --warning-soft: #2a1f06;
+  --warning-fg: #ffc857;
+  --warning-text: #ffb62e;
+  --warning-border: #7a5410;
+  --danger-bg: #4a1016;
+  --danger-soft: #2a1013;
+  --danger-fg: #ffa0a0;
+  --danger-text: #ff6b6b;
+  --danger-border: #8a1f26;
+  --info-bg: #0c3140;
+  --info-soft: #0f2a1c; /* also the "selected" tint (active nav tab), so kept green-leaning */
+  --info-fg: #86dcf5;
+  --info-border: #17607a;
+  --neutral-bg: #2b2547;
+  --neutral-fg: #c9bdfd;
+
+  --shadow: rgba(0, 0, 0, 0.7);
+}
+
 /* Native form controls in app views: inherit theme instead of browser default white */
 input,
 select,
@@ -350,16 +360,7 @@ textarea {
 }
 
 body {
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    Oxygen,
-    Ubuntu,
-    Cantarell,
-    sans-serif;
+  font-family: var(--font-body);
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
@@ -395,33 +396,13 @@ body {
   margin-right: 1rem;
 }
 
-.nav-container > .language-switcher {
+.nav-container > .language-switcher,
+.nav-container > .theme-switcher {
   margin-right: 0.5rem;
 }
 
-.theme-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
+.nav-container > .theme-switcher {
   margin-right: 1rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text-2);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.theme-toggle:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-}
-
-.theme-toggle:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 2px;
 }
 
 .logo {
@@ -697,5 +678,137 @@ tbody tr:hover {
   border-radius: 8px;
   margin: 1rem 0;
   font-size: 0.938rem;
+}
+
+/*
+ * Mission Control character (non-colour). Kept as one global block so views need
+ * no per-theme edits. !important is deliberate: scoped view styles (e.g.
+ * `.btn[data-v-x]`) have the same specificity as these selectors and may load
+ * later, and the theme must win without touching every component.
+ * No scanlines or animation: readability and reduced-motion friendliness.
+ */
+[data-theme="mission"] input,
+[data-theme="mission"] select,
+[data-theme="mission"] textarea,
+[data-theme="mission"] button {
+  font-family: inherit; /* form controls do not inherit the body font by default */
+}
+
+[data-theme="mission"] .card,
+[data-theme="mission"] .stat-card,
+[data-theme="mission"] .badge,
+[data-theme="mission"] .error,
+[data-theme="mission"] .dropdown-menu,
+[data-theme="mission"] button,
+[data-theme="mission"] input,
+[data-theme="mission"] select,
+[data-theme="mission"] textarea,
+[data-theme="mission"] [class*="modal"] {
+  border-radius: 2px !important; /* sharp terminal corners */
+}
+
+[data-theme="mission"] .page-header h2,
+[data-theme="mission"] .card-title,
+[data-theme="mission"] .logo h1,
+[data-theme="mission"] .stat-label,
+[data-theme="mission"] h2,
+[data-theme="mission"] h3 {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+[data-theme="mission"] .logo h1 {
+  font-size: 1.125rem; /* tracked uppercase is wider; keep the header from overflowing */
+}
+
+/* Monospace + tracked caps is much wider than Inter: tighten the header so the
+   theme and profile controls are not pushed off-screen at ~1280px. */
+[data-theme="mission"] .nav-container {
+  padding: 0 1rem;
+}
+
+[data-theme="mission"] .logo {
+  gap: 0.5rem;
+}
+
+[data-theme="mission"] .logo h1 {
+  font-size: 0.938rem;
+  letter-spacing: 0.08em;
+}
+
+[data-theme="mission"] .subtitle {
+  font-size: 0.688rem;
+  padding-left: 0.5rem;
+}
+
+[data-theme="mission"] .nav-container > .nav-tabs {
+  margin-right: 0.5rem;
+  gap: 0;
+}
+
+[data-theme="mission"] .nav-tabs a {
+  font-size: 0.719rem;
+  padding: 0.625rem 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+[data-theme="mission"] .language-button,
+[data-theme="mission"] .theme-button {
+  padding: 0.4rem 0.5rem !important;
+  font-size: 0.75rem !important;
+  gap: 0.25rem !important;
+}
+
+[data-theme="mission"] .nav-container > .theme-switcher {
+  margin-right: 0.5rem;
+}
+
+/* Monospace digits are ~25% wider than Inter's: a 14-character yen total at the
+   default 2rem overflowed the 5-up KPI cards (clipped into the next card). Shrink
+   big numeric values here only; light/dark are untouched. overflow-wrap is a
+   last-resort so an even longer value wraps instead of bleeding out.
+   Scoped to the pages that show long money totals (Overview KPIs, Finance and
+   Reports stat cards); short counts elsewhere (Restocking, Orders) keep full size. */
+[data-theme="mission"] .kpi-value,
+[data-theme="mission"] .stats-grid-finance .stat-value,
+[data-theme="mission"] .reports .stat-value {
+  font-size: 1.125rem !important; /* scoped view rules tie on specificity */
+  letter-spacing: -0.04em !important; /* tighter tracking so a 14-char yen total fits one line */
+  overflow-wrap: anywhere;
+}
+
+/* Soft glow on the accent only: primary actions, focus, progress fills */
+[data-theme="mission"] .place-order:not(:disabled),
+[data-theme="mission"] .po-button.create,
+[data-theme="mission"] .task-add-btn:not(:disabled),
+[data-theme="mission"] .kpi-progress,
+[data-theme="mission"] .category-bar,
+[data-theme="mission"] .nav-tabs a.active::after {
+  box-shadow: 0 0 8px rgba(57, 255, 136, 0.55);
+}
+
+[data-theme="mission"] input:focus,
+[data-theme="mission"] select:focus,
+[data-theme="mission"] textarea:focus {
+  outline: none;
+  border-color: var(--primary) !important;
+  box-shadow:
+    0 0 0 1px var(--primary),
+    0 0 10px rgba(57, 255, 136, 0.45) !important;
+}
+
+/* Hard-coded blue fills would clash with the green accent: recolour the common ones */
+[data-theme="mission"] .kpi-progress,
+[data-theme="mission"] .category-bar,
+[data-theme="mission"] .line-bar:not(.empty-bar),
+[data-theme="mission"] .h-bar,
+[data-theme="mission"] .bar {
+  background: var(--primary) !important;
+}
+
+[data-theme="mission"] input[type="range"],
+[data-theme="mission"] input[type="checkbox"] {
+  accent-color: var(--primary);
 }
 </style>
