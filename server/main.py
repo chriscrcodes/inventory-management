@@ -1,9 +1,10 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from datetime import datetime, timedelta
-from typing import List, Optional
-from pydantic import BaseModel
-from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, submitted_orders
+import itertools
+from datetime import date, datetime, timedelta
+from typing import List, Literal, Optional
+from pydantic import BaseModel, Field, field_validator
+from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, submitted_orders, api_tasks
 
 app = FastAPI(title="Factory Inventory Management System")
 
@@ -120,6 +121,45 @@ class SubmittedOrder(BaseModel):
     lead_time_days: int
     expected_delivery_date: str
     status: str
+
+# Tasks created through the UI. The client also shows four built-in mock tasks with
+# ids 1-4 (see composables/useAuth.js) and tells the two kinds apart by id, so ids
+# issued here start well above them.
+API_TASK_ID_START = 1000
+MAX_API_TASKS = 200
+# Monotonic counter: an id is never handed out twice, even after its task is deleted.
+# (max(existing ids)+1 would reuse the id of a deleted newest task.)
+_task_ids = itertools.count(API_TASK_ID_START)
+
+class Task(BaseModel):
+    id: int
+    title: str
+    priority: Literal["high", "medium", "low"]
+    dueDate: str
+    status: Literal["pending", "completed"]
+
+class CreateTaskRequest(BaseModel):
+    title: str = Field(max_length=200)
+    priority: Literal["high", "medium", "low"] = "medium"
+    dueDate: str
+
+    @field_validator("title")
+    @classmethod
+    def title_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("title must not be blank")
+        return value
+
+    @field_validator("dueDate")
+    @classmethod
+    def due_date_is_iso(cls, value: str) -> str:
+        # Accept only YYYY-MM-DD; fromisoformat also rejects impossible dates (2025-02-30)
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError("dueDate must be a valid YYYY-MM-DD date")
+        return value
 
 class BacklogItem(BaseModel):
     id: str
@@ -248,6 +288,44 @@ def create_restocking_order(request: CreateRestockingOrderRequest):
 def get_restocking_orders():
     """Get submitted restocking orders, newest first"""
     return list(reversed(submitted_orders))
+
+@app.get("/api/tasks", response_model=List[Task])
+def get_tasks():
+    """Get tasks created through the UI, newest first"""
+    return list(reversed(api_tasks))
+
+@app.post("/api/tasks", response_model=Task, status_code=201)
+def create_task(request: CreateTaskRequest):
+    """Create a task"""
+    if len(api_tasks) >= MAX_API_TASKS:
+        raise HTTPException(status_code=400, detail="Task limit reached")
+    task = {
+        "id": next(_task_ids),
+        "title": request.title,
+        "priority": request.priority,
+        "dueDate": request.dueDate,
+        "status": "pending",
+    }
+    api_tasks.append(task)
+    return task
+
+@app.delete("/api/tasks/{task_id}", status_code=204)
+def delete_task(task_id: int):
+    """Delete a task"""
+    task = next((t for t in api_tasks if t["id"] == task_id), None)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    api_tasks.remove(task)
+    return Response(status_code=204)
+
+@app.patch("/api/tasks/{task_id}", response_model=Task)
+def toggle_task(task_id: int):
+    """Toggle a task between pending and completed"""
+    task = next((t for t in api_tasks if t["id"] == task_id), None)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    task["status"] = "completed" if task["status"] == "pending" else "pending"
+    return task
 
 @app.get("/api/backlog", response_model=List[BacklogItem])
 def get_backlog():

@@ -780,7 +780,6 @@ tbody tr:hover {
 
 /* Soft glow on the accent only: primary actions, focus, progress fills */
 [data-theme="mission"] .place-order:not(:disabled),
-[data-theme="mission"] .po-button.create,
 [data-theme="mission"] .task-add-btn:not(:disabled),
 [data-theme="mission"] .kpi-progress,
 [data-theme="mission"] .category-bar,
