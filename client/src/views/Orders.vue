@@ -74,6 +74,42 @@
           </table>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">{{ t('orders.submittedOrders') }} ({{ submittedOrders.length }})</h3>
+        </div>
+        <div v-if="submittedError" class="error">{{ submittedError }}</div>
+        <p v-else-if="submittedOrders.length === 0" class="empty">{{ t('orders.submittedOrdersEmpty') }}</p>
+        <div v-else class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ t('orders.table.orderId') }}</th>
+                <th>{{ t('orders.table.date') }}</th>
+                <th>{{ t('orders.table.items') }}</th>
+                <th>{{ t('orders.table.totalValue') }}</th>
+                <th>{{ t('orders.submittedTable.leadTime') }}</th>
+                <th>{{ t('orders.table.expectedDelivery') }}</th>
+                <th>{{ t('orders.submittedTable.status') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="order in submittedOrders" :key="order.id">
+                <td><strong>{{ order.id }}</strong></td>
+                <td>{{ formatDate(order.submitted_date) }}</td>
+                <td>{{ summarizeLines(order.lines) }}</td>
+                <td><strong>{{ formatMoney(order.total_cost) }}</strong></td>
+                <td>{{ t('orders.daysValue', { count: order.lead_time_days }) }}</td>
+                <td>{{ formatDate(order.expected_delivery_date) }}</td>
+                <td>
+                  <span class="badge info">{{ submittedStatusLabel(order.status) }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -83,6 +119,7 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { api } from '../api'
 import { useFilters } from '../composables/useFilters'
 import { useI18n } from '../composables/useI18n'
+import { formatCurrency } from '../utils/currency'
 
 export default {
   name: 'Orders',
@@ -95,6 +132,8 @@ export default {
     const loading = ref(true)
     const error = ref(null)
     const orders = ref([])
+    const submittedOrders = ref([])
+    const submittedError = ref(null)
 
     // Use shared filters
     const {
@@ -124,6 +163,17 @@ export default {
       }
     }
 
+    // Submitted restocking orders are not filterable, so they load once and
+    // independently: a failure here must not hide the main orders table.
+    const loadSubmittedOrders = async () => {
+      try {
+        submittedError.value = null
+        submittedOrders.value = await api.getRestockingOrders()
+      } catch (err) {
+        submittedError.value = 'Failed to load submitted orders: ' + err.message
+      }
+    }
+
     // Watch for filter changes and reload data
     watch([selectedPeriod, selectedLocation, selectedCategory, selectedStatus], () => {
       loadOrders()
@@ -143,6 +193,21 @@ export default {
       return statusMap[status] || 'info'
     }
 
+    const formatMoney = (usd) => formatCurrency(usd, currentCurrency.value)
+
+    const summarizeLines = (lines = []) => {
+      const shown = lines.slice(0, 2).map(l => `${translateProductName(l.name)} x${l.quantity}`)
+      const more = lines.length - shown.length
+      return more > 0 ? `${shown.join(', ')} +${more}` : shown.join(', ')
+    }
+
+    const submittedStatusLabel = (status) => {
+      const key = `orders.submittedStatus.${String(status).toLowerCase()}`
+      const label = t(key)
+      // t() returns the key when missing; fall back to the raw status.
+      return label === key ? status : label
+    }
+
     const formatDate = (dateString) => {
       const { currentLocale } = useI18n()
       const locale = currentLocale.value === 'ja' ? 'ja-JP' : 'en-US'
@@ -153,7 +218,10 @@ export default {
       })
     }
 
-    onMounted(loadOrders)
+    onMounted(() => {
+      loadOrders()
+      loadSubmittedOrders()
+    })
 
     return {
       t,
@@ -163,6 +231,11 @@ export default {
       getOrdersByStatus,
       getOrderStatusClass,
       formatDate,
+      submittedOrders,
+      submittedError,
+      formatMoney,
+      summarizeLines,
+      submittedStatusLabel,
       currencySymbol,
       translateProductName,
       translateCustomerName
@@ -172,6 +245,12 @@ export default {
 </script>
 
 <style scoped>
+.empty {
+  color: #64748b;
+  padding: 1rem 0;
+  font-size: 0.938rem;
+}
+
 /* Fixed table layout to prevent column shifting */
 .orders-table {
   table-layout: fixed;

@@ -6,6 +6,7 @@ export default {
     orders: 'Orders',
     finance: 'Finance',
     demandForecast: 'Demand Forecast',
+    restocking: 'Restocking',
     companyName: 'Catalyst Components',
     subtitle: 'Inventory Management System'
   },
@@ -112,6 +113,16 @@ export default {
     onTimeDelivery: 'On-Time Delivery',
     itemsCount: '{count} items',
     quantity: 'Qty',
+    submittedOrders: 'Submitted Orders',
+    submittedOrdersEmpty: 'No restocking orders have been submitted yet.',
+    submittedTable: {
+      leadTime: 'Lead Time',
+      status: 'Status'
+    },
+    daysValue: '{count} days',
+    submittedStatus: {
+      submitted: 'Submitted'
+    },
     table: {
       orderNumber: 'Order Number',
       orderId: 'Order ID',
@@ -127,6 +138,40 @@ export default {
       expectedDelivery: 'Expected Delivery',
       actualDelivery: 'Actual Delivery'
     }
+  },
+
+  // Restocking
+  restocking: {
+    title: 'Restocking',
+    description: 'Plan restocking orders against a budget based on forecasted demand',
+    budget: 'Budget',
+    budgetHint: 'Drag to set the budget. Recommendations are re-ranked and refilled automatically.',
+    recommendations: 'Recommended Items',
+    empty: 'No restocking needs: on-hand inventory covers all forecasted demand.',
+    noneFit: 'No items fit within the current budget. Increase the budget to see recommendations.',
+    table: {
+      include: 'Include',
+      sku: 'SKU',
+      name: 'Item',
+      quantity: 'Order Qty',
+      unitCost: 'Unit Cost',
+      lineTotal: 'Line Total',
+      supplier: 'Supplier',
+      leadTime: 'Lead Time (days)',
+      trend: 'Trend'
+    },
+    summary: {
+      spend: 'Total Spend',
+      remaining: 'Remaining Budget',
+      longestLead: 'Longest Lead Time',
+      days: '{count} days'
+    },
+    placeOrder: 'Place Order',
+    placing: 'Placing order...',
+    success: 'Order {id} was placed successfully.',
+    viewOrders: 'View submitted orders',
+    failed: 'Failed to place order',
+    unknownSupplier: 'N/A'
   },
 
   // Finance/Spending
