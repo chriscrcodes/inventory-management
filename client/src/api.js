@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const API_BASE_URL = "http://localhost:8001/api";
+export const API_BASE_URL = "http://localhost:8001/api";
 
 export const api = {
   async getInventory(filters = {}) {
@@ -170,6 +170,25 @@ export const api = {
     const response = await axios.get(
       `${API_BASE_URL}/purchase-orders/${backlogItemId}`,
     );
+    return response.data;
+  },
+
+  // Digital Twin: static site metadata and a state snapshot (site = name|id|all)
+  async getTwinSites() {
+    const response = await axios.get(`${API_BASE_URL}/twin/sites`);
+    return response.data;
+  },
+
+  async getTwinSnapshot(site = "all") {
+    const response = await axios.get(`${API_BASE_URL}/twin/snapshot`, {
+      params: { site },
+    });
+    return response.data;
+  },
+
+  // ISA-95 hierarchy (flat node list, parents before children)
+  async getTwinHierarchy() {
+    const response = await axios.get(`${API_BASE_URL}/twin/hierarchy`);
     return response.data;
   },
 

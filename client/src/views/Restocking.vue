@@ -70,6 +70,11 @@
           <router-link to="/orders">{{
             t("restocking.viewOrders")
           }}</router-link>
+          <!-- The server launches a cargo shipment per supplier group within a
+               second or so; the twin shows them on the globe -->
+          <router-link to="/digital-twin">{{
+            t("restocking.trackInTwin")
+          }}</router-link>
         </div>
         <div v-if="submitError" class="error">{{ submitError }}</div>
 
