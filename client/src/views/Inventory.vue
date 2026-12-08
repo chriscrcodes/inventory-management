@@ -14,6 +14,7 @@
             {{ t("inventory.stockLevels") }} ({{ filteredItems.length }}
             {{ t("inventory.skus") }})
           </h3>
+          <div class="header-actions">
           <div class="search-box">
             <svg
               class="search-icon"
@@ -51,6 +52,27 @@
                 />
               </svg>
             </button>
+          </div>
+          <button
+            type="button"
+            class="export-btn"
+            :disabled="filteredItems.length === 0"
+            :title="t('inventory.exportCsvTooltip')"
+            :aria-label="t('inventory.exportCsvTooltip')"
+            @click="exportCsv"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                d="M10 3a1 1 0 011 1v7.586l2.293-2.293a1 1 0 011.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L9 11.586V4a1 1 0 011-1zM4 15a1 1 0 011 1v1h10v-1a1 1 0 112 0v1a2 2 0 01-2 2H5a2 2 0 01-2-2v-1a1 1 0 011-1z"
+              />
+            </svg>
+            {{ t("inventory.exportCsv") }}
+          </button>
           </div>
         </div>
         <div class="table-container">
@@ -123,6 +145,7 @@ import { api } from "../api";
 import { useFilters } from "../composables/useFilters";
 import { useI18n } from "../composables/useI18n";
 import InventoryDetailModal from "../components/InventoryDetailModal.vue";
+import { toCsv, downloadCsv } from "../utils/csv";
 
 export default {
   name: "Inventory",
@@ -232,6 +255,53 @@ export default {
       return categoryMap[category] || category;
     };
 
+    // Export exactly what the table shows (filteredItems), using the same translated
+    // labels. Money is written as plain USD numbers: the source data is USD and the
+    // currency lives in the header, so no symbol/locale formatting breaks spreadsheets.
+    const exportCsv = () => {
+      if (filteredItems.value.length === 0) return;
+      const usd = (label) => `${label} (USD)`;
+      const columns = [
+        { header: t("inventory.table.sku"), value: (i) => i.sku },
+        {
+          header: t("inventory.table.itemName"),
+          value: (i) => translateProductName(i.name),
+        },
+        {
+          header: t("inventory.table.category"),
+          value: (i) => translateCategory(i.category),
+        },
+        {
+          header: t("inventory.table.quantityOnHand"),
+          value: (i) => i.quantity_on_hand,
+        },
+        {
+          header: t("inventory.table.reorderPoint"),
+          value: (i) => i.reorder_point,
+        },
+        {
+          header: usd(t("inventory.table.unitCost")),
+          value: (i) => i.unit_cost,
+        },
+        {
+          header: usd(t("inventory.table.totalValue")),
+          // Round to cents to avoid float artifacts like 12.340000000000002.
+          value: (i) =>
+            Math.round(i.quantity_on_hand * i.unit_cost * 100) / 100,
+        },
+        {
+          header: t("inventory.table.location"),
+          value: (i) => translateWarehouse(i.location),
+        },
+        { header: t("inventory.table.status"), value: (i) => getStockStatus(i) },
+      ];
+      // Local date (not toISOString, which is UTC and can be off by a day).
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      downloadCsv(`inventory-${stamp}.csv`, toCsv(columns, filteredItems.value));
+    };
+
     const showItemDetail = (item) => {
       selectedItem.value = item;
       showItemModal.value = true;
@@ -252,6 +322,7 @@ export default {
       showItemModal,
       selectedItem,
       showItemDetail,
+      exportCsv,
       currencySymbol,
       translateProductName,
       translateWarehouse,
@@ -288,6 +359,51 @@ export default {
   font-weight: 600;
   color: #0f172a;
   margin: 0;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Secondary action: outlined, slate, matches the search input height/radius */
+.export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: white;
+  color: #475569;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.export-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.export-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.export-btn:focus-visible {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+
+.export-btn:disabled {
+  color: #94a3b8;
+  background: #f8fafc;
+  cursor: not-allowed;
 }
 
 .search-box {

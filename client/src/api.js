@@ -137,4 +137,19 @@ export const api = {
     );
     return response.data;
   },
+
+  // Counts inventory items at or below their reorder point.
+  async getLowStockCount(filters = {}) {
+    const response = await axios.get(`${API_BASE_URL}/inventory`, {
+      params: filters,
+    });
+    const items = response.data;
+    let count = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].quantity_on_hand <= items[i].reorder_point) {
+        count++;
+      }
+    }
+    return count;
+  },
 };
