@@ -473,6 +473,31 @@ src/
 └── main.js         # App entry
 ```
 
+## Digital Twin
+
+The `/digital-twin` view (`views/DigitalTwin.vue`) is a three.js scene fed by a server simulation. The route and the engine are lazy chunks (the 2D fallback never downloads three.js).
+
+**Module map**
+
+- `src/twin/`: `engine.js` (renderer, picking, scene swap, pause, DEV hook), `cameraRig.js` (all camera moves, `goTo(node)`), `globe.js` + `landMask.js` + `geo.js` (dotted globe, site markers), `shipments.js` + `routes.js` (cargo vehicles and lanes on the globe), `warehouseScene.js` + `liveActors.js` (warehouse floor, forklifts, trucks), `factoryScene.js` + `actorTracks.js` + `padProps.js` (factory floor: cells, arms, conveyors, workers, quay/apron props), `labels.js` (HTML label placement), `themeBridge.js` (CSS variables to three.js colours), `twinStream.js` (SSE client), `webgl.js`
+- `src/components/twin/`: `TwinHud`, `TwinSearch`, `TwinTree`, `TwinBreadcrumb`, `TwinInspector`, `TwinShipments`, `TwinShipmentCard`, `TwinFeed`, `TwinFallback` (2D), `ModeGlyph`
+- `src/composables/`: `useTwin` (data, stream, throttled reactive summaries), `useHierarchy` (tree, search index, localised names), `useShipmentText`, `useFactoryText`
+
+**Rules**
+
+- No per-frame Vue reactivity. State frames (4/s) go straight to the engine; only throttled summaries (<= 1 Hz: KPIs, shipments, factory blocks) and batched events are reactive. Per-frame work is instanced matrix/colour writes only.
+- three.js objects live outside Vue: the engine is a plain `let` in the view, never a ref.
+- Dispose everything on leave: `engine.dispose()` frees geometries, materials, textures, the WebGL context and every listener; scenes are rebuilt per entry and disposed on exit. Check with `__twin.info()` (geometries/textures/`liveEngines` stay flat over enter/leave cycles). One stream per view: `stop()` closes it on route leave.
+- Colours only through `themeBridge` (never hard-coded hex in scenes); `applyTheme()` re-tints instance colours. Contrast: muted text must be >= 4.5:1 on its surface in all three themes (use `--text-2` on tinted rows, `color-mix(... var(--text))` for small state colours).
+- Draw-call budget: globe <= ~60, factory <= ~22 (`__twin.info().factoryMeshes`). Use InstancedMesh, one per kind.
+- Pause (`engine.setPaused`) stops scene motion and ignores incoming positions, but cell states and stock still apply; the camera stays interactive. `prefers-reduced-motion` only makes the control more prominent and turns slides/pulses into cuts; it never auto-pauses.
+- 2D fallback parity: everything the 3D view shows must also be readable in `TwinFallback` (cards, line schematic, shipments table incl. the Loading state).
+- No emojis; every string via `t()` in both `locales/en.js` and `ja.js`.
+
+**i18n of hierarchy names**: data names stay English in the API (`name`); the client localises them: sites via `twin.city.*` (factories) or `translateWarehouse`, areas `twin.area.*`, lines `twin.lineName.*` (+ `{n}`), cell classes `twin.eq.*` (+ `{code}`), categories `categories.*`, products `translateProductName`. Search indexes both the localised label and the English name and is rebuilt on locale change. Events carry ids, never text.
+
+**DEV-only `window.__twin`** (only when `import.meta.env.DEV`): `info()` (draw calls, geometries, textures, liveEngines), `state()`, `camera()`, `snapshot()` (blank-canvas check), `goToNode(id)`, `flyTo(id)`, `back()`, `focusPad('berth'|'apron')`, `markerScreen/rackScreen/nodeScreen`, `pickRack/hoverRack`, `racks/vehicles/trucks()`, `factory()` (counts, lamps, people, arms, `padProps`), `injectFactoryFrame(site, fac)`, `injectPadLoading(list)` (pins fake loading shipments on the pads; `null` unpins), `injectShipments(n)` (n synthetic globe shipments via the real frame path; `0` removes), `perf(ms)` (avg/p95 frame interval and CPU per tick), `paused()`, `shipments()`, `selected()`, `selectedShipment()`, `hierarchy()`, `stream()`, `feedCount()`.
+
 ## Quick Reference
 
 **Start dev server:** `npm run dev`

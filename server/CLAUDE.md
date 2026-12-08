@@ -277,6 +277,38 @@ server/
 - No input validation beyond types
 - Suitable for local development only
 
+## Digital Twin
+
+A seeded, read-only simulation behind the "Digital Twin" tab. It lives in `server/twin/` and is mounted by `main.py` under `/api/twin`.
+
+**Package layout**
+
+- `sites.py`: the 3 real warehouses (`SITES`), `all_sites()` (warehouses + factories), `build_layout()` (racks/docks derived from the real inventory)
+- `enterprise.py` + `data/enterprise.json`: the 3 DEMO factories (invented cities, lines, equipment; loaded and validated once)
+- `hierarchy.py`: ISA-95 tree (Enterprise > Site > Area > Line > Cell) as a flat node list, built at request time
+- `factory_layout.py`: deterministic floor plan (areas, lines, cells, conveyors, docks, `berth`/`apron` pads)
+- `factory_sim.py`: per-factory cell state machine, failures/repair, OEE, workers/AGVs
+- `shipments.py` + `routes.py`: `ShipmentBook` (modes, durations, pad loading, queue), baked ship/truck waypoints
+- `simulator.py`: `TwinSimulator` owns the warehouses, factories and the book; `step(dt)` returns `(events, state_frame)`
+- `stream.py`: `EventHub` (one shared simulation, SSE fan-out, replay ring); `router.py`: the endpoints; `models.py`: Pydantic models
+
+**Endpoints** (`/api/twin/...`): `sites`, `hierarchy`, `snapshot?site=all|enterprise|<id or name>`, `shipments` (active + last 20 arrived), `stream` (SSE; `?max_events=` and `?last_id=` / `Last-Event-ID`).
+
+**Stream frames**: `hello`, `state` (about 4 per second, coalesced: a slow client keeps only the newest), `event` (never dropped silently; each has an SSE `id` = its `seq`, replayed from a ring of `RING_SIZE` = 400 on reconnect), `reset` (client too far behind: refetch the snapshot) and `: hb` heartbeats. A `state` frame carries `sites` (`v` vehicles, `k` trucks, `r` changed racks per warehouse), `fac` (per factory: `v` people, `c` changed cells, `l` line KPIs every 4th frame), `sh` (`[id, progress, status code]` of active shipments; codes 0 loading, 1 in_transit, 4 arrived) and `sn` (new shipment records). Event types: `truck.*`, `order.*`, `receipt.unloaded`, `stock.low|critical|recovered`, `shipment.loading|departed|arrived`, `cell.down|repair_started|recovered`, `line.changeover|starved|blocked|oee_low|oee_recovered`, `production.pallet_ready`. Event params carry ids and codes, never UI text (`text_key` = `twin.events.<type>`; the client translates).
+
+**Env vars**: `TWIN_SEED` (default 42) seeds the simulation; `TWIN_AUTOSTART=0` stops the background task from starting (tests set it in `tests/backend/conftest.py` and drive `hub.tick()` by hand).
+
+**Rules**
+
+- *Determinism*: no wall clock, threads or I/O inside `step()`. Same seed, same history. Randomness comes from per-site / per-cell generators seeded from the simulation seed. Simulated time starts at 2025-10-01 08:00 and plays at real-time speed; the tick only runs while at least one browser is subscribed (an idle server does no work).
+- *Demo clock for shipments*: 1 real day = 6 simulated seconds, duration clamped to 20-150 s. A ship or plane leaving a factory with a berth/apron first sits at the pad `loading` for 8 s (one vehicle per pad; others wait in the queue up to 30 s). Trucks leave at once.
+- *Bounds*: 24 active shipments, launch queue 100, 20 recent arrivals, ring of 400 events, 20 stream subscribers (503 beyond), `pending_inbound` of 20 per warehouse, at most 4 restocking shipments per order.
+- *Read-only overlay*: never mutate `mock_data`. Stock changes are a clamped delta on top of the real quantity; arrivals feed that overlay only. A test asserts `mock_data` is unchanged.
+- *Restocking -> shipments*: `TwinSimulator._launch_restocking()` walks `mock_data.submitted_orders` with a cursor (`_order_cursor`, reset if the list was cleared in place), at most 4 orders per step. Lines are grouped by `supplier_name` (max 4 groups); the real `lead_time_days` (max of the group) sets urgency and real ETA; the origin factory is `crc32(supplier) % 3`; the destination is the warehouse with the lowest stock ratio for those SKUs. `main.py`'s order endpoint is not involved.
+- Update the Pydantic models in `models.py` whenever a frame or snapshot shape changes (the client trusts them).
+
+**Tests** (`tests/backend/`): `test_twin_api.py`, `test_twin_hierarchy.py`, `test_twin_layout.py`, `test_twin_factory.py`, `test_twin_factory_sim.py`, `test_twin_shipments.py`, `test_twin_simulator.py`, `test_twin_stream.py`.
+
 ## Quick Reference
 
 **Start server:** `uv run python main.py`
