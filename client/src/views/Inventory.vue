@@ -379,10 +379,10 @@ export default {
   align-items: center;
   gap: 0.375rem;
   padding: 0.5rem 0.875rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: white;
-  color: #475569;
+  background: var(--surface);
+  color: var(--text-2);
   font-size: 0.875rem;
   font-weight: 500;
   white-space: nowrap;
@@ -396,8 +396,8 @@ export default {
 }
 
 .export-btn:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .export-btn:focus-visible {
@@ -407,8 +407,8 @@ export default {
 }
 
 .export-btn:disabled {
-  color: #94a3b8;
-  background: #f8fafc;
+  color: var(--muted-2);
+  background: var(--surface-alt);
   cursor: not-allowed;
 }
 
