@@ -286,7 +286,7 @@ export default {
 .budget-readout {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text);
 }
 
 .budget-slider {
@@ -298,13 +298,13 @@ export default {
   display: flex;
   justify-content: space-between;
   font-size: 0.813rem;
-  color: #64748b;
+  color: var(--muted);
 }
 
 .hint {
   margin-top: 0.5rem;
   font-size: 0.813rem;
-  color: #64748b;
+  color: var(--muted);
 }
 
 .place-order {
@@ -328,9 +328,9 @@ export default {
 }
 
 .success-msg {
-  background: #d1fae5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  color: var(--success-fg);
   padding: 0.75rem 1rem;
   border-radius: 8px;
   margin-bottom: 1rem;
@@ -339,12 +339,12 @@ export default {
 
 .success-msg a {
   margin-left: 0.5rem;
-  color: #065f46;
+  color: var(--success-fg);
   font-weight: 600;
 }
 
 .empty {
-  color: #64748b;
+  color: var(--muted);
   padding: 1rem 0;
   font-size: 0.938rem;
 }
@@ -359,6 +359,6 @@ export default {
 }
 
 tr.excluded td {
-  color: #94a3b8;
+  color: var(--muted-2);
 }
 </style>
