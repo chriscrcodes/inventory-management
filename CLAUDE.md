@@ -54,6 +54,8 @@ npm install && npm run dev
 - `GET /api/dashboard/summary` - All filters
 - `GET /api/demand`, `/api/backlog` - No filters
 - `GET /api/spending/*` - Summary, monthly, categories, transactions
+- `GET /api/twin/sites`, `/hierarchy`, `/snapshot?site=`, `/shipments` - Digital Twin data (read-only overlay, no filters)
+- `GET /api/twin/stream` - Digital Twin live Server-Sent Events
 
 ## Common Issues
 1. Use unique keys in v-for (not `index`) - use `sku`, `month`, etc.
@@ -65,7 +67,8 @@ npm install && npm run dev
 ## File Locations
 - Views: `client/src/views/*.vue`
 - API Client: `client/src/api.js`
-- Backend: `server/main.py`, `server/mock_data.py`
+- Backend: `server/main.py`, `server/mock_data.py`, `server/twin/*` (Digital Twin simulation)
+- Digital Twin: `client/src/views/DigitalTwin.vue`, `client/src/twin/*`, `client/src/components/twin/*` (see `client/CLAUDE.md` and `server/CLAUDE.md`)
 - Data: `server/data/*.json`
 - Styles: `client/src/App.vue`
 

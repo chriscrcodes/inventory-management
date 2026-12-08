@@ -46,6 +46,13 @@
           >
             {{ t("nav.reports") }}
           </router-link>
+          <router-link
+            to="/digital-twin"
+            :class="{ active: $route.path === '/digital-twin' }"
+            @mouseenter="prefetchTwin"
+          >
+            {{ t("nav.digitalTwin") }}
+          </router-link>
         </nav>
         <LanguageSwitcher />
         <ThemeSwitcher />
@@ -175,8 +182,15 @@ export default {
 
     onMounted(loadTasks);
 
+    // Warm the lazy Digital Twin chunk (three.js) on nav hover. Same specifier
+    // as the route, so the browser/Vite reuse the one request.
+    const prefetchTwin = () => {
+      import("./views/DigitalTwin.vue").catch(() => {});
+    };
+
     return {
       t,
+      prefetchTwin,
       showProfileDetails,
       showTasks,
       tasks,
@@ -344,6 +358,27 @@ export default {
   --shadow: rgba(0, 0, 0, 0.7);
 }
 
+/*
+ * Digital Twin factory cell states (colour here + a text label everywhere:
+ * never colour alone). Both the DOM chips and the 3D lamps read these.
+ * Mission needs its own "starved" blue: its --link green sits next to the
+ * running teal.
+ */
+:root,
+[data-theme="dark"],
+[data-theme="mission"] {
+  --state-running: var(--success-text);
+  --state-idle: var(--muted);
+  --state-starved: var(--link);
+  --state-blocked: var(--warning-text);
+  --state-down: var(--danger-text);
+  --state-changeover: var(--text);
+}
+
+[data-theme="mission"] {
+  --state-starved: #5ab4ff;
+}
+
 /* Native form controls in app views: inherit theme instead of browser default white */
 input,
 select,
@@ -460,6 +495,19 @@ body {
   right: 0;
   height: 2px;
   background: var(--primary);
+}
+
+/* With 7 tabs the header is wider than ~1500px of content: tighten it so the
+   language, theme and profile controls stay on-screen at 1280px (no sideways
+   page scroll). */
+@media (max-width: 1500px) {
+  .nav-container {
+    padding: 0 1rem;
+  }
+
+  .nav-tabs a {
+    padding: 0.625rem 0.75rem;
+  }
 }
 
 .main-content {
@@ -809,5 +857,117 @@ tbody tr:hover {
 [data-theme="mission"] input[type="range"],
 [data-theme="mission"] input[type="checkbox"] {
   accent-color: var(--primary);
+}
+/* Narrow screens (phones, small tablets). The header (logo, 8 tabs, language,
+   theme, profile) is ~1100px of content, which made every page scroll
+   sideways. Below 900px it becomes two rows: logo + controls, then the tabs as
+   one horizontally scrollable strip (no wrapping). Kept after the theme rules
+   so the Mission Control header overrides do not win. Desktop widths are
+   untouched (everything here is inside the media query). */
+@media (max-width: 899px) {
+  .top-nav {
+    position: static; /* a two-row header would eat too much of a small screen */
+  }
+
+  .nav-container {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 0.5rem 1rem;
+    row-gap: 0.375rem;
+  }
+
+  /* The logo takes what the controls leave and wraps to two lines if needed */
+  .nav-container > .logo {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .nav-container > .language-switcher {
+    order: 2;
+    margin-left: 0.5rem;
+    margin-right: 0.5rem;
+  }
+
+  .nav-container > .theme-switcher {
+    order: 3;
+    margin-right: 0.5rem;
+  }
+
+  .nav-container > .profile-menu {
+    order: 4;
+  }
+
+  .nav-container > .nav-tabs {
+    order: 5;
+    flex: 1 0 100%;
+    margin: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav-tabs a {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .main-content {
+    padding: 1rem;
+  }
+
+  /* Page grids that force two columns or a 300-450px minimum made the Overview,
+     Inventory and Finance pages wider than a phone: stack them. !important
+     because the pages' scoped rules load later with equal specificity. */
+  .main-content .charts-grid,
+  .main-content .two-column-grid,
+  .main-content .order-health-container {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .main-content .search-box {
+    min-width: 0 !important;
+  }
+
+  .main-content .chart-legend {
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+
+  .main-content .transactions-table-container {
+    overflow-x: auto;
+  }
+
+  /* The 12-month bar charts scroll inside their card instead of the page */
+  .main-content .chart-area {
+    min-width: 0;
+    overflow-x: auto;
+  }
+}
+
+/* Phones: the tagline would crowd the controls out of the first row */
+@media (max-width: 599px) {
+  .subtitle {
+    display: none;
+  }
+
+  .logo h1 {
+    font-size: 1.125rem;
+  }
+
+  /* Language and profile names shrink to icons; they stay in the accessibility
+     tree (visually hidden, not display:none) so the buttons keep their names */
+  .nav-container .language-label,
+  .nav-container .profile-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }
 </style>

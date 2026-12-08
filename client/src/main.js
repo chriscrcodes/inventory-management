@@ -19,6 +19,11 @@ const router = createRouter({
     { path: "/restocking", component: Restocking },
     { path: "/spending", component: Spending },
     { path: "/reports", component: Reports },
+    // Lazy: keeps three.js out of the main bundle
+    {
+      path: "/digital-twin",
+      component: () => import("./views/DigitalTwin.vue"),
+    },
   ],
 });
 

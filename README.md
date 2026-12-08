@@ -18,6 +18,7 @@ A full-stack demo application for a Claude Code workshop — inventory managemen
 - Demand forecasting with trend analysis
 - Backlog monitoring
 - Spending analytics
+- Digital Twin: live 3D globe, ISA-95 search and demo factories (see below)
 
 ## Quick Start
 
@@ -56,6 +57,35 @@ All endpoints support optional filtering via query params: `warehouse`, `categor
 - `GET /api/backlog` - Backlog items
 - `GET /api/dashboard/summary` - Summary statistics
 - `GET /api/spending/*` - Spending data
+- `GET /api/twin/*` - Digital Twin (sites, hierarchy, snapshot, shipments, stream), see [Digital Twin](#digital-twin)
+
+## Digital Twin
+
+The **Digital Twin** tab (`/digital-twin`) is a live 3D model of the supply network.
+
+**What it shows**
+
+- A dotted globe with the 3 real warehouses (San Francisco, London, Tokyo) and 3 demo factories (Shenzhen, Wroclaw, Tijuana). Click a marker, or search, to fly in.
+- The **ISA-95 hierarchy** Enterprise > Site > Area > Line > Cell, as a search box (`/` to focus), a tree and a 5-level breadcrumb. Every level can be flown to; the inspector shows the live data of the selected node (stock per slot, OEE and cell state, KPIs).
+- **Shipments** by plane, ship and truck between factories and warehouses, with a list panel, a detail card and an event feed. A restocking order placed in the Restocking tab launches shipments from the supplier's factory to the warehouse that needs the stock most (the link "Track its shipments in the Digital Twin" on that page opens the tab). Ships and planes of a factory sit at its quay or apron for a few seconds while loading before they leave.
+- **Live warehouses**: racks coloured by stock status, forklifts and AGVs picking real orders, trucks docking. **Live demo factories**: machine cells with state lamps, robot arms, conveyors, workers, AGVs, OEE per line, machine breakdowns with a technician repairing them.
+- Light, Dark and Mission Control themes, English and Japanese, a 2D fallback (no WebGL) with the same data, and a "Pause live view" button that freezes the motion while data keeps streaming.
+
+**How it works**: a seeded simulation on the server (`server/twin/`) streams compact state frames and events over Server-Sent Events; the Vue client (`client/src/twin/`, three.js, loaded lazily) renders them. Warehouse stock is a read-only overlay on the real inventory: the simulation never changes the data of the other tabs.
+
+**Demo data notice**: the factories, their cities, the enterprise name ("Catalyst Components") and the mapping of restocking suppliers to factories are invented for illustration. They are not real facilities. The three warehouses and their stock come from the app's real mock inventory.
+
+**Keyboard**: `/` focuses the search; Up/Down/Enter choose a result; `Esc` closes the results, clears the text, deselects a shipment, then steps back one level (node, site, globe). In the tree: Up/Down, Left/Right (collapse/expand), Home/End and `*`.
+
+**Land data**: the globe's land dots come from [Natural Earth](https://www.naturalearthdata.com/) 1:110m land (public domain). `client/public/twin/land-110m.json` is a 1-degree land/water mask baked once by `client/scripts/bake-land.mjs` (instructions in the script header; its dependencies are installed in a temp directory, not in the repo). `client/scripts/check-routes.mjs` checks the baked ship and truck routes against that mask.
+
+**Endpoints**
+
+- `GET /api/twin/sites` - the 6 sites with kind, capabilities and demo flag
+- `GET /api/twin/hierarchy` - the ISA-95 tree as a flat node list
+- `GET /api/twin/snapshot?site=all|enterprise|<site>` - layout, KPIs and live state
+- `GET /api/twin/shipments` - active shipments and the last arrivals
+- `GET /api/twin/stream` - the live SSE stream (state frames, events)
 
 ## Demo Data
 

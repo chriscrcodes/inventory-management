@@ -207,4 +207,36 @@ export default {
   width: 18px;
   height: 18px;
 }
+/* Narrow screens: the filters wrap into two columns instead of one 1170px row,
+   and the bar scrolls away with the page (the header above is not sticky
+   there either). */
+@media (max-width: 899px) {
+  .filters-bar {
+    position: static;
+  }
+
+  .filters-container {
+    padding: 0 1rem;
+    align-items: flex-end;
+  }
+
+  .filters-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .filter-group {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .filter-select {
+    width: 100%;
+    min-width: 0;
+  }
+}
 </style>
