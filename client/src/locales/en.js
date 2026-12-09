@@ -418,15 +418,67 @@ export default {
 
   // Digital Twin
   twin: {
-    title: "Digital Twin",
     subtitle: "Global warehouse network",
     breadcrumbRoot: "Globe",
     breadcrumbLabel: "Location path",
     canvasLabel:
       "Interactive 3D globe showing the warehouse network and the demo factories. Drag to rotate and scroll to zoom.",
-    kpiTitle: "Network overview",
+    kpiTitle: "Key figures",
+    toolbar: { label: "Digital Twin toolbar" },
+    panels: {
+      stage: "Stage",
+      stageHint: "Stage: hierarchy (S)",
+      properties: "Properties",
+      feed: "Feed",
+      shipments: "Shipments",
+      legend: "Legend",
+      kpis: "Key figures",
+      menu: "Panels",
+      more: "More actions",
+      closeStage: "Close Stage",
+      closeProps: "Close Properties",
+    },
+    properties: {
+      empty: "Nothing selected",
+      hint: "Click an object in the scene or pick one in Stage (S). Press / to search.",
+    },
+    immersive: {
+      enter: "Full view (F)",
+      exit: "Exit full view (F)",
+    },
+    shortcuts: {
+      open: "Keyboard shortcuts (?)",
+      title: "Keyboard shortcuts",
+      close: "Close",
+      or: "or",
+      immersive: "Full view on or off",
+      search: "Search",
+      pause: "Pause or resume the live view",
+      stage: "Show or hide Stage",
+      properties: "Show or hide Properties",
+      legend: "Show or hide the legend",
+      view: "Switch to the 2D or 3D view",
+      help: "Show this list",
+      escape: "Close the top panel, then step back in the scene",
+      enter: "Enter the selected building",
+      doubleClick: "Enter a building",
+      doubleClickKey: "Double-click",
+    },
+    bar: {
+      simTime: "Sim time",
+      filterInfo: "About the filters",
+    },
+    quality: {
+      label: "Quality",
+      auto: "Auto",
+      high: "High",
+      medium: "Medium",
+      low: "Low",
+    },
     kpi: {
-      warehouse: "Warehouse",
+      warehouses: "Warehouses",
+      factories: "Factories",
+      activeShipments: "Active shipments",
       openOrders: "Open orders",
       inTransit: "In transit",
       lowStock: "Low stock",
@@ -437,20 +489,18 @@ export default {
         linesRunning: "Lines running",
         avgOee: "Average OEE",
         downCells: "Down cells",
-        runningCells: "Running cells",
         palletsShipped: "Pallets shipped",
       },
     },
     selectSite: "Select {name}",
-    enterSite: "Enter {name} warehouse",
     enterWarehouse: "Enter warehouse",
     resetView: "Reset view",
     switchTo2d: "Switch to 2D view",
     switchTo3d: "Switch to 3D view",
     filterNote:
-      "Only the Warehouse filter applies to warehouses. Factories are always shown.",
+      "Only the Warehouse filter applies to warehouses; factories are always shown.",
     canvasLabelWarehouse:
-      "Interactive 3D view of the {name} warehouse floor. Drag to orbit. Use the Racks list for keyboard access.",
+      "Interactive 3D view of the {name} warehouse floor. Drag to orbit. Use Stage for keyboard access.",
     announce: {
       entered: "Entered the {name} warehouse.",
       globe: "Returned to the globe.",
@@ -460,7 +510,6 @@ export default {
       selected: "Selected {name}.",
     },
     site: {
-      panelTitle: "{name} warehouse",
       localTime: "Local time",
     },
     status: {
@@ -471,14 +520,6 @@ export default {
     tip: {
       sku: "SKU {sku}",
       qty: "On hand {qty} / reorder point {reorder}",
-    },
-    racks: {
-      title: "Racks ({count})",
-      sku: "SKU",
-      name: "Product",
-      qty: "Qty",
-      status: "Status",
-      open: "Open details for {sku}, {name}",
     },
     fallback: {
       title: "2D warehouse overview",
@@ -492,6 +533,7 @@ export default {
     },
     legend: {
       title: "Legend",
+      none: "Nothing to show in this view",
       site: "Warehouse site",
       factory: "Factory (demo)",
       land: "Land",
@@ -509,6 +551,8 @@ export default {
       beacon: "Machine down (floor beacon)",
       berth: "Quay (ships)",
       apron: "Apron (planes)",
+      campusRunning: "Building beacon: running",
+      campusDown: "Building beacon: machine down",
     },
     cellState: {
       running: "Running",
@@ -531,7 +575,6 @@ export default {
     },
     factory: {
       enter: "Enter factory",
-      panelTitle: "{name} factory floor",
       loading: "Loading the factory floor...",
       error: "The factory floor could not be loaded.",
       quay: "Quay",
@@ -539,10 +582,8 @@ export default {
       loadingLabel: "Loading: {cargo} to {to}",
       loadingLabelRestock: "Loading: {cargo} to {to}, order {order}",
       canvasLabel:
-        "Interactive 3D view of the {name} factory floor (demo data). Drag to rotate the view. For keyboard access use the list of cells.",
+        "Interactive 3D view of the {name} factory floor (demo data). Drag to rotate the view. For keyboard access use Stage.",
       announceEntered: "Entered the {name} factory floor (demo data).",
-      cellsTitle: "Cells ({count})",
-      cellsList: "Cells of the factory floor",
       cellOpen: "{name}, {cls}, {state}. Show details.",
       cellOpenShort: "{name}, {state}. Show details.",
       tipClass: "Equipment: {cls}",
@@ -555,7 +596,7 @@ export default {
     // Pause control for the animation (the data keeps streaming)
     pause: {
       label: "Pause live view",
-      hint: "Freezes the motion in the scene. Data and the feed keep updating.",
+      resume: "Resume live view",
       paused: "Live view paused. Data keeps updating.",
       resumed: "Live view resumed.",
     },
@@ -566,9 +607,9 @@ export default {
       thisNode: "This node",
       thisNodeHint: "Only events of the selected node and everything below it",
       countLabel: "Events in this view",
+      countText: "{count} events",
+      countOne: "1 event",
       listLabel: "Live activity, newest first",
-      show: "Show live feed",
-      hide: "Hide live feed",
     },
     severity: {
       info: "Info",
@@ -642,6 +683,7 @@ export default {
     // ISA-95 hierarchy (Feature 2). Data names (SKUs, product names) are not
     // keyed here; classes, areas, cities and line names are.
     level: {
+      city: "City",
       enterprise: "Enterprise",
       site: "Site",
       area: "Area",
@@ -650,6 +692,7 @@ export default {
     },
     // ISA-95 Part 2 terms shown as a subtitle next to the level
     levelIsa: {
+      city: "City",
       enterprise: "Enterprise",
       site: "Site",
       area: "Area",
@@ -660,10 +703,45 @@ export default {
       warehouse: "Warehouse",
       factory: "Factory",
     },
+    // Names of the factory buildings (a city can hold several)
     city: {
-      sz: "Shenzhen",
-      wro: "Wroclaw",
-      tij: "Tijuana",
+      sz: "Shenzhen Plant 1",
+      sz2: "Shenzhen Plant 2",
+      sz3: "Shenzhen Test Hub",
+      wro: "Wroclaw Plant 1",
+      wro2: "Wroclaw Plant 2",
+      tij: "Tijuana Plant 1",
+      tij2: "Tijuana Plant 2",
+    },
+    // City campus view: one globe marker per city, its buildings inside
+    campus: {
+      cityName: {
+        sf: "San Francisco",
+        lon: "London",
+        tyo: "Tokyo",
+        sz: "Shenzhen",
+        wro: "Wroclaw",
+        tij: "Tijuana",
+      },
+      canvasLabel:
+        "Interactive 3D campus view of {name}. Click a building to select it, press Enter or double-click to go inside. Use Stage for keyboard access.",
+      announceOpened: "Opened the {name} campus: {count}.",
+      announceSelected: "Selected {name}. Press Enter to go inside.",
+      oneBuilding: "1 building",
+      buildings: "{n} buildings",
+      buildingList: "Buildings",
+      down: "{n} down",
+      allRunning: "All running",
+      enterHint: "Press Enter or double-click the building",
+      back: "Back to the campus",
+      kpi: {
+        title: "Campus",
+        buildings: "Buildings",
+        linesRunning: "Lines running",
+        downCells: "Down cells",
+      },
+      card: "{name}, {count}. Open the campus.",
+      selectBuilding: "{name}, {kind}. Select.",
     },
     area: {
       receiving: "Receiving",
@@ -732,7 +810,6 @@ export default {
       maintenance_bench: "Maintenance Bench",
     },
     demo: {
-      chip: "Demo",
       label: "Demo data",
       notice:
         "These factories are invented for illustration. They are not real facilities and the enterprise name is fictional.",
@@ -742,12 +819,12 @@ export default {
       categories: "Categories",
       lines: "Lines",
       cells: "Cells",
-      show: "Show {name}",
     },
     search: {
       label: "Search locations, equipment and SKUs",
       placeholder: "Search site, line, equipment or SKU",
-      shortcut: "Press / to search",
+      trigger: "Search (/ or Ctrl+K)",
+      hint: "Type to search locations, equipment, SKUs and shipments",
       noResults: "No matches",
       results: "{count} results",
       resultsOne: "1 result",
@@ -763,7 +840,7 @@ export default {
       listLabel: "Active shipments",
       empty: "No shipments in transit right now.",
       recent: "Recently arrived",
-      demoClockNote: "Demo clock: 1 day = 6 seconds",
+      demoClockNote: "Demo clock: 1 day = 15 seconds",
       mode: { plane: "Plane", ship: "Ship", truck: "Truck" },
       source: {
         production: "Production",
@@ -792,7 +869,6 @@ export default {
       units: "Units",
       pallets: "Pallets",
       order: "Order",
-      tipUnits: "{units} units",
       rowLabel: "Show {mode} {id} on the globe, {route}, {pct} percent, {eta}",
       cardLabel: "Shipment {id}",
       close: "Deselect shipment",
@@ -808,11 +884,7 @@ export default {
       },
     },
     tree: {
-      toggleShow: "Hierarchy",
-      toggleHide: "Hide hierarchy",
-      title: "Hierarchy",
       label: "Enterprise hierarchy",
-      close: "Close hierarchy",
       expand: "Expand",
       collapse: "Collapse",
       machineDownOne: "1 machine down",
@@ -822,10 +894,6 @@ export default {
       hidden: "Show hidden levels",
     },
     inspector: {
-      title: "Details",
-      path: "Path",
-      level: "Level",
-      contains: "Contains",
       areas: "Areas",
       lines: "Lines",
       cells: "Cells",
@@ -834,15 +902,12 @@ export default {
       port: "Port",
       airfield: "Airfield",
       categories: "Categories",
-      kpis: "Live KPIs",
-      noKpis: "No live data for this node yet.",
       skuTable: "SKUs in this location",
       sku: "SKU",
       product: "Product",
       qty: "Qty",
       status: "Status",
       openDetails: "Open details for {sku}, {name}",
-      empty: "Select a location to see its details.",
       oee: "OEE",
       oeeFull: "Overall equipment effectiveness",
       availability: "Availability",
@@ -857,7 +922,6 @@ export default {
       reason: "Reason",
       equipment: "Equipment",
       cellsByState: "Cells by state",
-      factoryKpis: "Factory KPIs",
     },
     hierarchyError:
       "Could not load the location hierarchy. Search and the tree are unavailable.",

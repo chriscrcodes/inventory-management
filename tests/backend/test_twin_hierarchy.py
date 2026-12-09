@@ -57,7 +57,7 @@ class TestHierarchyIntegrity:
 
     def test_six_sites_with_geo(self, tree):
         sites = [n for n in tree["nodes"] if n["level"] == "site"]
-        assert len(sites) == 6
+        assert len(sites) == 10  # 3 warehouses + 7 factories
         assert all(s["geo"] and s["caps"] for s in sites)
         assert all(n["geo"] is None for n in tree["nodes"] if n["level"] != "site")
 
@@ -129,7 +129,7 @@ class TestWarehouseDerivation:
 
 class TestFactories:
     def test_factories_are_demo_data(self, tree):
-        factory_nodes = [n for n in tree["nodes"] if n["kind"] == "factory" or n["site_id"] in ("sz", "wro", "tij")]
+        factory_nodes = [n for n in tree["nodes"] if n["kind"] == "factory" or n["site_id"] in ("sz", "wro", "tij", "sz2", "sz3", "wro2", "tij2")]
         assert factory_nodes and all(n["demo"] for n in factory_nodes)
         assert "DEMO" in tree["demo_notice"]
 

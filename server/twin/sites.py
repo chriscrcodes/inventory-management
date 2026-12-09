@@ -25,8 +25,13 @@ SITES: List[dict] = [
 ]
 
 
+# A warehouse is the only building of its own city: the city id and name are the site's
+for _site in SITES:
+    _site["city"], _site["city_name"] = _site["id"], _site["name"]
+
+
 def all_sites() -> List[dict]:
-    """Every site of the enterprise: the 3 real warehouses, then the 3 demo factories.
+    """Every site of the enterprise: the 3 real warehouses, then the demo factories.
 
     SITES itself stays warehouses-only: the layout and simulator code is built around it.
     """
@@ -41,6 +46,29 @@ BAYS_PER_AISLE = 4
 DOCK_OFFSET = 8.0  # how far the docks sit beyond the outermost racks
 
 _LOCATION = re.compile(r"^Warehouse\s+([A-Z])-(\d+)$")
+
+
+def cities() -> List[dict]:
+    """Sites grouped by city (a city is the campus the globe opens): one record per city.
+
+    Ordered by the first site of each city. The city position is that first site's (the
+    other buildings sit ~0.02 deg away), and its caps are the OR of its buildings': the
+    campus has a quay / apron when any of its buildings has a port / airfield.
+    """
+    grouped: Dict[str, List[dict]] = {}
+    for site in all_sites():
+        grouped.setdefault(site["city"], []).append(site)
+    out = []
+    for cid, members in grouped.items():
+        first = members[0]
+        out.append({
+            "id": cid, "name": first["city_name"], "lat": first["lat"], "lng": first["lng"],
+            "kind_counts": {k: sum(1 for m in members if m["kind"] == k) for k in ("warehouse", "factory")},
+            "caps": {"port": any(m["caps"]["port"] for m in members),
+                     "airfield": any(m["caps"]["airfield"] for m in members)},
+            "site_ids": [m["id"] for m in members],
+        })
+    return out
 
 
 def find_site(key: str) -> Optional[dict]:

@@ -57,7 +57,7 @@ All endpoints support optional filtering via query params: `warehouse`, `categor
 - `GET /api/backlog` - Backlog items
 - `GET /api/dashboard/summary` - Summary statistics
 - `GET /api/spending/*` - Spending data
-- `GET /api/twin/*` - Digital Twin (sites, hierarchy, snapshot, shipments, stream), see [Digital Twin](#digital-twin)
+- `GET /api/twin/*` - Digital Twin (sites, cities, hierarchy, snapshot, shipments, stream), see [Digital Twin](#digital-twin)
 
 ## Digital Twin
 
@@ -65,10 +65,12 @@ The **Digital Twin** tab (`/digital-twin`) is a live 3D model of the supply netw
 
 **What it shows**
 
-- A dotted globe with the 3 real warehouses (San Francisco, London, Tokyo) and 3 demo factories (Shenzhen, Wroclaw, Tijuana). Click a marker, or search, to fly in.
+- A dotted globe with the 3 real warehouses (San Francisco, London, Tokyo) and 7 demo factories in 3 cities (Shenzhen: Shenzhen Plant 1, Shenzhen Plant 2, Shenzhen Test Hub; Wroclaw: Wroclaw Plant 1, Wroclaw Plant 2; Tijuana: Tijuana Plant 1, Tijuana Plant 2; the first plant of a city is named after the city in the API data and shown as "Plant 1" in the UI). A city groups its sites (`city` and `city_name` on every site and hierarchy site node; `GET /api/twin/cities` lists the groups); the ISA-95 tree keeps its 5 levels. The globe has one marker per city. Clicking it (or searching for the city) opens its **campus**: the city's buildings (factories, warehouses) with the quay and apron its buildings need, drawn as simplified procedural volumes with a status beacon per building (red while a machine is down). Clicking a building selects it (outline, Properties); the floor is entered with the Enter button in Properties, the Enter key or a double-click on the building. Esc steps back one layer at a time: node focus, the building's home view, the campus, the globe. Single-building cities (San Francisco, London, Tokyo) open a campus with their one warehouse so the flow is the same everywhere; the 2D view shows one card per city holding its building cards with the same select and Enter behaviour.
 - The **ISA-95 hierarchy** Enterprise > Site > Area > Line > Cell, as a search box (`/` to focus), a tree and a 5-level breadcrumb. Every level can be flown to; the inspector shows the live data of the selected node (stock per slot, OEE and cell state, KPIs).
-- **Shipments** by plane, ship and truck between factories and warehouses, with a list panel, a detail card and an event feed. A restocking order placed in the Restocking tab launches shipments from the supplier's factory to the warehouse that needs the stock most (the link "Track its shipments in the Digital Twin" on that page opens the tab). Ships and planes of a factory sit at its quay or apron for a few seconds while loading before they leave.
+- **Shipments** by plane, ship and truck between factories and warehouses, with a list panel, a detail card and an event feed. A restocking order placed in the Restocking tab launches shipments from the supplier's factory to the warehouse that needs the stock most (the link "Track its shipments in the Digital Twin" on that page opens the tab). Ships and planes of a factory take about a minute at its quay or apron: the ship ties up bow in and backs out stern first, the plane rolls to its stand and turns round; trips last 75 seconds to 8 minutes of wall time (a transoceanic ship takes several minutes, a plane about a minute).
 - **Live warehouses**: racks coloured by stock status, forklifts and AGVs picking real orders, trucks docking. **Live demo factories**: machine cells with state lamps, robot arms, conveyors, workers, AGVs, OEE per line, machine breakdowns with a technician repairing them.
+- **Procedural models, no downloaded assets**: every ship, plane, truck, machine and worker is generated in code (lofted hulls and fuselages, merged vertex-coloured meshes, a few small canvas-drawn textures, the ship's hull paint, name and draught marks included). A container or tanker ship lies in a water slip beside a quay with a gantry crane and a container yard; a jet stands on an apron with ground equipment. On the globe the vehicles have recognisable silhouettes and switch to a simpler level of detail with the camera distance.
+- **Quality tiers** (status bar: Auto, High, Medium, Low): High adds ambient occlusion, bloom, soft shadows and the full model detail; Medium drops ambient occlusion and simplifies the ships and planes; Low uses blob shadows and the simplest models. Auto picks a tier from the device and steps down if the frame rate drops.
 - Light, Dark and Mission Control themes, English and Japanese, a 2D fallback (no WebGL) with the same data, and a "Pause live view" button that freezes the motion while data keeps streaming.
 
 **How it works**: a seeded simulation on the server (`server/twin/`) streams compact state frames and events over Server-Sent Events; the Vue client (`client/src/twin/`, three.js, loaded lazily) renders them. Warehouse stock is a read-only overlay on the real inventory: the simulation never changes the data of the other tabs.
@@ -81,7 +83,8 @@ The **Digital Twin** tab (`/digital-twin`) is a live 3D model of the supply netw
 
 **Endpoints**
 
-- `GET /api/twin/sites` - the 6 sites with kind, capabilities and demo flag
+- `GET /api/twin/sites` - the sites with kind, capabilities, demo flag and city
+- `GET /api/twin/cities` - one entry per city: position, capabilities and its site ids
 - `GET /api/twin/hierarchy` - the ISA-95 tree as a flat node list
 - `GET /api/twin/snapshot?site=all|enterprise|<site>` - layout, KPIs and live state
 - `GET /api/twin/shipments` - active shipments and the last arrivals

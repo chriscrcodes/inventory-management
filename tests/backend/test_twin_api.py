@@ -16,10 +16,12 @@ class TestTwinEndpoints:
 
         sites = response.json()
         # The 3 real warehouses first, then the 3 invented demo factories
-        assert [s["name"] for s in sites] == ["San Francisco", "London", "Tokyo", "Shenzhen", "Wroclaw", "Tijuana"]
-        assert [s["kind"] for s in sites] == ["warehouse"] * 3 + ["factory"] * 3
+        assert [s["name"] for s in sites] == [
+            "San Francisco", "London", "Tokyo", "Shenzhen", "Wroclaw", "Tijuana",
+            "Shenzhen Plant 2", "Shenzhen Test Hub", "Wroclaw Plant 2", "Tijuana Plant 2"]
+        assert [s["kind"] for s in sites] == ["warehouse"] * 3 + ["factory"] * 7
         for site in sites:
-            assert set(site) == {"id", "name", "lat", "lng", "tz", "kind", "demo", "country", "caps", "truck_group", "categories"}
+            assert set(site) == {"id", "name", "lat", "lng", "tz", "kind", "demo", "country", "caps", "truck_group", "categories", "city", "city_name"}
             assert -90 <= site["lat"] <= 90
             assert -180 <= site["lng"] <= 180
             assert set(site["caps"]) == {"port", "airfield"}

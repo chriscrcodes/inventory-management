@@ -22,7 +22,9 @@ const ST_DOWN = 4;
 const MAX_PALLET_SEQS = 400;
 // A ship or plane loads this long (demo seconds) at its pad before it leaves;
 // the server's LOAD_SECONDS. Only used to scale the container fill-up.
-const LOAD_MS = 8000;
+// Loading time of a ship / plane at its pad; keep in step with LOAD_SECONDS
+// (server/twin/shipments.py)
+const LOAD_MS = 60000;
 
 // Loads the Digital Twin data and runs the live stream. Each call gets its own
 // state (the view owns it); three.js objects never live in here.
@@ -348,6 +350,7 @@ export function useTwin({ getEngine = () => null, onAlert = () => {} } = {}) {
     // Alerts pulse the site marker on the globe harder (and turn it red)
     getEngine()?.pulseSite(ev.site, alert);
     applyFactoryEvent(ev);
+    getEngine()?.noteEvent?.(ev);
     if (alert && !announced.has(ev.seq)) {
       announced.add(ev.seq);
       if (announced.size > 100)
@@ -533,6 +536,9 @@ export function useTwin({ getEngine = () => null, onAlert = () => {} } = {}) {
         z,
         heading,
       })),
+      // Real pallet count (snapshot + live events): the dock trucks of the 3D
+      // floor are derived from it
+      kpis: { pallets_shipped: (F.palletsBase ?? 0) + F.palletSeqs.length },
     };
   };
 

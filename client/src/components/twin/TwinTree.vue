@@ -14,7 +14,53 @@ const props = defineProps({
 const emit = defineEmits(["select"]);
 
 const { t } = useI18n();
-const { roots, byId, childrenOf, labelOf, levelLabel, nodes } = useHierarchy();
+const {
+  roots,
+  byId,
+  childrenOf,
+  labelOf,
+  levelLabel,
+  nodes,
+  cities,
+  sitesOfCity,
+  pathNodes,
+} = useHierarchy();
+
+// The city is a UI grouping between the enterprise and its sites: a city with
+// several buildings gets a row of its own (synthetic `city:<id>` node), a
+// single-building city shows its site directly.
+const kidsOf = (node) => {
+  if (node.level === "city") return sitesOfCity(node.cityId);
+  const kids = childrenOf(node.id);
+  if (node.level !== "enterprise" || !cities.value.length) return kids;
+  const out = [];
+  const seen = new Set();
+  for (const site of kids) {
+    const cid = site.city;
+    const multi = cid && sitesOfCity(cid).length > 1;
+    if (!multi) {
+      out.push(site);
+    } else if (!seen.has(cid)) {
+      seen.add(cid);
+      const cn = byId(`city:${cid}`);
+      if (cn) out.push(cn);
+    }
+  }
+  return out;
+};
+// Parent row of a node (the city row for a building of a multi-building city)
+const parentOf = (node) => {
+  const path = pathNodes(node);
+  return path.length > 1 ? path[path.length - 2].id : null;
+};
+// Machines down at a row: a city sums its buildings
+const downOf = (node) =>
+  node.level === "city"
+    ? sitesOfCity(node.cityId).reduce(
+        (n, s) => n + (props.downCounts[s.id] || 0),
+        0,
+      )
+    : props.downCounts[node.id] || 0;
 
 const expanded = ref(new Set());
 const focusedId = ref(null);
@@ -32,7 +78,7 @@ const rows = computed(() => {
   const out = [];
   const walk = (list, depth) => {
     list.forEach((node, i) => {
-      const kids = childrenOf(node.id);
+      const kids = kidsOf(node);
       const open = kids.length > 0 && expanded.value.has(node.id);
       out.push({
         node,
@@ -78,7 +124,7 @@ watch(
     const next = new Set(expanded.value);
     next.add(roots.value[0].id); // the enterprise stays open
     const node = id ? byId(id) : null;
-    if (node) for (const pid of node.path_ids.slice(0, -1)) next.add(pid);
+    if (node) for (const p of pathNodes(node).slice(0, -1)) next.add(p.id);
     expanded.value = next;
     if (!node) return;
     focusedId.value = id;
@@ -111,11 +157,11 @@ const onKeydown = (e) => {
       break;
     case "ArrowRight":
       if (row.hasChildren && !row.open) toggleSet(row.node.id, true);
-      else if (row.open) focusRow(childrenOf(row.node.id)[0].id);
+      else if (row.open) focusRow(kidsOf(row.node)[0].id);
       break;
     case "ArrowLeft":
       if (row.open) toggleSet(row.node.id, false);
-      else if (row.node.parent) focusRow(row.node.parent);
+      else if (parentOf(row.node)) focusRow(parentOf(row.node));
       break;
     case "Enter":
     case " ":
@@ -123,9 +169,10 @@ const onKeydown = (e) => {
       break;
     case "*": {
       // Expand every sibling of the focused node
-      const sibs = row.node.parent ? childrenOf(row.node.parent) : roots.value;
+      const pid = parentOf(row.node);
+      const sibs = pid ? kidsOf(byId(pid)) : roots.value;
       const next = new Set(expanded.value);
-      for (const s of sibs) if (childrenOf(s.id).length) next.add(s.id);
+      for (const s of sibs) if (kidsOf(s).length) next.add(s.id);
       expanded.value = next;
       break;
     }
@@ -175,23 +222,20 @@ const onRowClick = (r) => {
       <span class="icon" :class="r.node.level" aria-hidden="true"></span>
       <span class="label">{{ labelOf(r.node) }}</span>
       <span
-        v-if="downCounts[r.node.id] > 0 && r.node.level !== 'enterprise'"
+        v-if="downOf(r.node) > 0 && r.node.level !== 'enterprise'"
         class="down-badge"
         role="img"
         :aria-label="
           t(
-            downCounts[r.node.id] === 1
+            downOf(r.node) === 1
               ? 'twin.tree.machineDownOne'
               : 'twin.tree.machinesDown',
-            { n: downCounts[r.node.id] },
+            { n: downOf(r.node) },
           )
         "
-        >{{ downCounts[r.node.id] }}</span
+        >{{ downOf(r.node) }}</span
       >
       <span class="level">{{ levelLabel(r.node.level) }}</span>
-      <span v-if="r.node.demo && r.node.level === 'site'" class="chip demo">{{
-        t("twin.demo.chip")
-      }}</span>
     </li>
   </ul>
 </template>
@@ -261,6 +305,7 @@ const onRowClick = (r) => {
   border-radius: 2px;
   background: var(--muted);
 }
+.icon.city,
 .icon.site {
   border-radius: 50%;
 }
@@ -301,6 +346,10 @@ const onRowClick = (r) => {
   font-variant-numeric: tabular-nums;
 }
 
+/* muted is under 4.5:1 on the hover tint in light */
+.row:hover .level {
+  color: var(--text-2);
+}
 .row.selected .level {
   color: var(--text-2); /* muted is under 4.5:1 on the selected tint in light */
 }
@@ -310,15 +359,5 @@ const onRowClick = (r) => {
   color: var(--muted);
   font-size: 0.6875rem;
   font-weight: 400;
-}
-
-.chip {
-  flex: none;
-  padding: 0 0.375rem;
-  border: 1px solid var(--link);
-  border-radius: 999px;
-  color: var(--link);
-  font-size: 0.6875rem;
-  font-weight: 600;
 }
 </style>

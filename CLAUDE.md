@@ -54,7 +54,7 @@ npm install && npm run dev
 - `GET /api/dashboard/summary` - All filters
 - `GET /api/demand`, `/api/backlog` - No filters
 - `GET /api/spending/*` - Summary, monthly, categories, transactions
-- `GET /api/twin/sites`, `/hierarchy`, `/snapshot?site=`, `/shipments` - Digital Twin data (read-only overlay, no filters)
+- `GET /api/twin/sites`, `/cities`, `/hierarchy`, `/snapshot?site=`, `/shipments` - Digital Twin data (read-only overlay, no filters)
 - `GET /api/twin/stream` - Digital Twin live Server-Sent Events
 
 ## Common Issues

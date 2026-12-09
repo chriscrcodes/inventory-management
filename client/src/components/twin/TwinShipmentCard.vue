@@ -3,8 +3,9 @@ import { useI18n } from "../../composables/useI18n";
 import { useShipmentText } from "../../composables/useShipmentText";
 import ModeGlyph from "./ModeGlyph.vue";
 
-// Details of the selected shipment (sits above the inspector). Escape is
-// handled by the view (deselects); the close button covers pointer users.
+// Details of the selected shipment: the Properties tab shows it when no
+// hierarchy node is selected. Escape is handled by the view (deselects); the
+// close button covers pointer users.
 defineProps({
   shipment: { type: Object, required: true },
 });
@@ -36,14 +37,7 @@ const tx = useShipmentText();
       </button>
     </header>
     <p class="route">
-      {{ tx.siteLabel(shipment.from) }}
-      <span v-if="tx.isDemoSite(shipment.from)" class="chip demo">{{
-        t("twin.demo.chip")
-      }}</span>
-      &gt; {{ tx.siteLabel(shipment.to) }}
-      <span v-if="tx.isDemoSite(shipment.to)" class="chip demo">{{
-        t("twin.demo.chip")
-      }}</span>
+      {{ tx.siteLabel(shipment.from) }} &gt; {{ tx.siteLabel(shipment.to) }}
     </p>
     <p class="chips">
       <span class="chip">{{ tx.statusLabel(shipment) }}</span>
@@ -107,33 +101,28 @@ const tx = useShipmentText();
 
 <style scoped>
 .ship-card {
-  flex: none;
-  max-height: min(340px, 42vh);
-  padding: 0.5rem 0.75rem;
-  overflow-y: auto;
-  border: 1px solid var(--primary);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 4px 16px var(--shadow);
+  padding: 12px;
   color: var(--text);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
 }
 
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .name {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 6px;
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  /* the app-wide Mission rule upper-cases h3: sentence case here */
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .sid {
@@ -143,8 +132,8 @@ const tx = useShipmentText();
 }
 
 .close {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: 4px;
   background: none;
@@ -164,29 +153,25 @@ const tx = useShipmentText();
 }
 
 .route {
-  margin: 0.25rem 0;
+  margin: 4px 0 8px;
   font-size: 0.8125rem;
 }
 
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.375rem;
-  margin: 0 0 0.375rem;
+  gap: 4px 6px;
+  margin: 0 0 8px;
 }
 
 .chip {
-  padding: 0 0.375rem;
+  padding: 0 6px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   color: var(--muted);
   font-size: 0.6875rem;
   font-weight: 600;
   white-space: nowrap;
-}
-.chip.demo {
-  border-color: var(--link);
-  color: color-mix(in srgb, var(--link) 75%, var(--text));
 }
 .chip.urg-high {
   border-color: var(--warning-text);
@@ -196,8 +181,8 @@ const tx = useShipmentText();
 .prog {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 .bar {
   flex: 1;
@@ -220,17 +205,16 @@ const tx = useShipmentText();
 .facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.375rem 0.75rem;
-  margin: 0 0 0.5rem;
+  gap: 8px 12px;
+  margin: 0 0 12px;
 }
 .facts .wide {
   grid-column: span 3;
 }
 dt {
   color: var(--muted);
-  font-size: 0.6875rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-size: 0.75rem;
+  font-weight: 400;
 }
 dd {
   margin: 0;
@@ -239,7 +223,7 @@ dd {
 }
 
 .skus {
-  margin: 0 0 0.5rem;
+  margin: 0 0 12px;
   padding: 0;
   list-style: none;
   font-size: 0.75rem;
@@ -252,11 +236,5 @@ dd {
   margin: 0;
   color: var(--muted);
   font-size: 0.6875rem;
-}
-
-@media (max-width: 720px) {
-  .ship-card {
-    max-height: 24vh;
-  }
 }
 </style>

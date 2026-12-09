@@ -1,8 +1,9 @@
 """Cargo shipments between sites: planes, ships and trucks.
 
 Real lead times are days; the demo plays them compressed (1 day = DAY_SECONDS simulated
-seconds, clamped) so a shipment is visible for 20 to 150 seconds. The UI shows the real ETA
-alongside the demo clock.
+seconds, clamped) so a shipment is visible for 75 s to 8 minutes (a transoceanic ship takes
+minutes, a plane about a minute: roughly 3x faster than a ship on the same lane). The UI shows
+the real ETA alongside the demo clock.
 """
 import math
 from collections import deque
@@ -10,11 +11,20 @@ from typing import Deque, Dict, List, Optional
 
 from . import routes
 
-DAY_SECONDS = 6.0
-MIN_DURATION, MAX_DURATION = 20.0, 150.0
+# v6: was 6.0 and 20-150 s, which put a plane at ~4 deg/s and a ship at ~1 deg/s on the globe
+DAY_SECONDS = 15.0
+MIN_DURATION, MAX_DURATION = 75.0, 480.0
 MAX_ACTIVE = 24
-LOAD_SECONDS = 8.0  # a ship or plane sits at its berth/apron this long, loading, before it departs
-PAD_WAIT_MAX = 30.0  # a shipment waits at most this long for a busy berth/apron, then goes anyway
+# A ship or plane is "loading" this long (from the start of its approach to the quay / apron to
+# the start of its departure). The client slides a ship in over 36 s and a plane over 12 s (SLIDE_MS in
+# padProps.js) and fills the containers over the whole time.
+LOAD_SECONDS = 60.0
+# How long the pad stays reserved after the vehicle left, so the previous one clears the quay /
+# apron before the next one starts its approach (the client's slide-out time; keep both in step)
+PAD_CLEAR_SECONDS = {"ship": 36.0, "plane": 12.0}
+# A shipment waits at most this long for a busy berth/apron; then it leaves without loading there (the
+# production flow of a factory with a port is above what one berth can serve at this pace)
+PAD_WAIT_MAX = 600.0
 RECENT_KEEP = 20
 QUEUE_MAX = 100
 
@@ -52,10 +62,13 @@ def route_for(src: dict, dst: dict, mode: str) -> List[List[float]]:
     """Waypoints [lat, lng] from src to dst. Planes use the bare endpoints (a great circle)."""
     ends = [(src["lat"], src["lng"]), (dst["lat"], dst["lng"])]
     found: Optional[list] = None
+    # Baked routes are keyed by city (a warehouse is its own city): every building of a campus
+    # shares its city's lanes; anything without a baked route falls back to the straight line
+    a, b = src.get("city") or src["id"], dst.get("city") or dst["id"]
     if mode == "ship":
-        found = routes.lookup(routes.SEA, src["id"], dst["id"])
+        found = routes.lookup(routes.SEA, a, b)
     elif mode == "truck":
-        found = routes.lookup(routes.ROAD, src["id"], dst["id"])
+        found = routes.lookup(routes.ROAD, a, b)
     return [list(p) for p in (found or ends)]
 
 
@@ -79,12 +92,14 @@ class ShipmentBook:
     `pads` says which sites have a berth (ships) or an apron (planes): {site_id: {"ship": bool,
     "plane": bool}}. A ship or plane leaving such a site first LOADS at the pad for LOAD_SECONDS,
     one vehicle per pad; a shipment that finds the pad busy waits in the queue, but never more
-    than PAD_WAIT_MAX. Trucks and sites without pads depart at once.
+    than PAD_WAIT_MAX (then it departs without loading, never sharing the pad). After a vehicle leaves, the pad
+    stays reserved for PAD_CLEAR_SECONDS while it clears the quay / apron. Trucks and sites without pads depart at once.
     """
 
     def __init__(self, pads: Optional[Dict[str, Dict[str, bool]]] = None):
         self.pads = pads or {}
         self.pad_busy: Dict[tuple, dict] = {}  # (site, mode) -> the shipment loading there
+        self.pad_clear_at: Dict[tuple, float] = {}  # (site, mode) -> time the departed vehicle has cleared the pad
         self._waiting_since: Dict[int, float] = {}  # id(queued shipment) -> when it started waiting
         self.active: List[dict] = []
         self.recent: Deque[dict] = deque(maxlen=RECENT_KEEP)
@@ -109,10 +124,13 @@ class ShipmentBook:
         started, still_waiting = [], deque(maxlen=QUEUE_MAX)
         for s in list(self.queue):
             key = self._pad_key(s)
-            busy = key is not None and key in self.pad_busy
+            busy = key is not None and (key in self.pad_busy or t < self.pad_clear_at.get(key, 0.0))
             if busy:
                 since = self._waiting_since.setdefault(id(s), t)
-                busy = t - since < PAD_WAIT_MAX  # after the limit it departs without waiting
+                if t - since >= PAD_WAIT_MAX:
+                    # After the limit it departs without loading: it never shares a busy pad
+                    # (the pads are reserved for ~100 s now, so two loading at once would show)
+                    busy, key = False, None
             if len(self.active) >= MAX_ACTIVE or busy:
                 still_waiting.append(s)
                 continue
@@ -142,6 +160,7 @@ class ShipmentBook:
                 key = self._pad_key(s)
                 if key and self.pad_busy.get(key) is s:
                     del self.pad_busy[key]
+                    self.pad_clear_at[key] = t + PAD_CLEAR_SECONDS.get(s["mode"], 0.0)
                 departed.append(s)
             s["progress"] = round(max(0.0, min(1.0, (t - s["depart"]) / s["duration"])), 4)
             if s["progress"] >= 1.0:

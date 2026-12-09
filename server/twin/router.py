@@ -6,8 +6,8 @@ from fastapi.responses import StreamingResponse
 
 import mock_data
 from .hierarchy import build_hierarchy
-from .models import Hierarchy, ShipmentList, SiteMeta, TwinSnapshot
-from .sites import SITES, all_sites, find_site
+from .models import CityMeta, Hierarchy, ShipmentList, SiteMeta, TwinSnapshot
+from .sites import SITES, all_sites, cities, find_site
 from .stream import TooManySubscribers, event_stream, hub
 
 router = APIRouter(prefix="/api/twin", tags=["digital-twin"])
@@ -24,8 +24,14 @@ def _base_kpis(site_name: str) -> dict:
 
 @router.get("/sites", response_model=List[SiteMeta])
 def get_sites():
-    """Static metadata of every site: the 3 real warehouses and the 3 demo factories"""
+    """Static metadata of every site: the 3 real warehouses and the demo factories, each with its city"""
     return all_sites()
+
+
+@router.get("/cities", response_model=List[CityMeta])
+def get_cities():
+    """Sites grouped by city: the campuses the globe opens (position, OR of the caps, site ids)"""
+    return cities()
 
 
 @router.get("/hierarchy", response_model=Hierarchy)
@@ -38,8 +44,8 @@ def get_hierarchy():
 def get_snapshot(site: str = "all"):
     """Layout, KPIs and live state for one site (by id or name).
 
-    `all` is the 3 warehouses (what the globe table and racks need); `enterprise` is all 6
-    sites. A factory is requested by its own id or name, which keeps the payload small:
+    `all` is the 3 warehouses (what the globe table and racks need); `enterprise` is every
+    site. A factory is requested by its own id or name, which keeps the payload small:
     the client asks for a factory's floor plan only when it enters it.
     """
     key = site.strip().lower()

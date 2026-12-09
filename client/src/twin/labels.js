@@ -1,9 +1,12 @@
 import { Vector3 } from "three";
 
 const MAX_LABELS = 10;
+// Globe: the selected and the hovered site, plus the nearest few (the rest
+// would only crowd the sphere)
+const GLOBE_NEAREST = 5;
 // Flat (in-scene) labels: hard cap on what is listed, and on what is shown at once
 const MAX_FLAT_ITEMS = 48;
-const MAX_FLAT_SHOWN = 14;
+const MAX_FLAT_SHOWN = 8;
 const PAD = 4; // px kept free around an accepted label
 const REMEASURE_FRAMES = 45; // label text can change with the locale
 
@@ -28,7 +31,8 @@ export function createLabels(camera) {
 
   const priority = (it) =>
     it.flat
-      ? (it.prio ?? 1) + (it.id === selectedId ? 10 : 0)
+      ? (typeof it.prio === "function" ? it.prio() : (it.prio ?? 1)) +
+        (it.id === selectedId ? 10 : 0)
       : it.id === selectedId
         ? 4
         : it.id === hoveredId
@@ -58,6 +62,7 @@ export function createLabels(camera) {
       const shown = [];
       for (const it of items) {
         let visible;
+        let facingNow = 0;
         if (it.flat) {
           const d = camera.position.distanceTo(it.anchor);
           v.copy(it.anchor).project(camera);
@@ -74,6 +79,7 @@ export function createLabels(camera) {
           n.copy(it.anchor).normalize();
           toCam.copy(camera.position).sub(it.anchor).normalize();
           const facing = n.dot(toCam);
+          facingNow = facing;
           v.copy(it.anchor).project(camera);
           visible = facing > 0.02 && v.z < 1;
         }
@@ -92,9 +98,19 @@ export function createLabels(camera) {
         it.y = (-v.y * 0.5 + 0.5) * height;
         it.p = priority(it);
         it.z = v.z; // nearer first on equal priority
+        it.near = facingNow; // 1 = straight at the camera
         shown.push(it);
       }
       shown.sort((a, b) => b.p - a.p || a.z - b.z);
+      // Globe: keep the selected / hovered labels and the nearest few (the
+      // ones facing the camera most directly); the others stay hidden
+      const others = shown
+        .filter((it) => !it.flat && it.p < 3)
+        .sort((a, b) => b.near - a.near);
+      for (const it of others.slice(GLOBE_NEAREST)) {
+        it.el.style.visibility = "hidden";
+        shown.splice(shown.indexOf(it), 1);
+      }
       const accepted = [];
       let flatShown = 0;
       for (const it of shown) {

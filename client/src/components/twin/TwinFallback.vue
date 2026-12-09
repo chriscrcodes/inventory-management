@@ -1,27 +1,24 @@
 <script setup>
-import { ref, computed } from "vue";
+import { computed } from "vue";
 import { useI18n } from "../../composables/useI18n";
 import { useHierarchy } from "../../composables/useHierarchy";
-import TwinFeed from "./TwinFeed.vue";
-import TwinInspector from "./TwinInspector.vue";
 import ModeGlyph from "./ModeGlyph.vue";
 import { useShipmentText } from "../../composables/useShipmentText";
 import { useFactoryText } from "../../composables/useFactoryText";
 
-// 2D replacement for the 3D view: used when WebGL is unavailable and as a
-// manual accessible alternative. Pure DOM/CSS, no three.js.
+// Viewport of the 2D replacement for the 3D view (WebGL unavailable, or the
+// user chose it): cards, the factory line schematic, the shipments table and
+// the rack heatmap. The toolbar, docks, KPI strip, status bar and legend are
+// the view's own and are shared with 3D. Pure DOM/CSS, no three.js.
 const props = defineProps({
   sites: { type: Array, required: true },
-  kpis: { type: Object, required: true },
   siteData: { type: Object, required: true },
   inventory: { type: Object, required: true }, // Map sku -> /api/inventory row
   selectedSiteId: { type: String, default: null },
-  selectedNodeId: { type: String, default: null }, // hierarchy node for the inspector
-  loading: { type: Boolean, default: false },
-  error: { type: String, default: null },
+  selectedNodeId: { type: String, default: null }, // hierarchy node (cell/slot outline)
+  // 2D "inside" a building: its schematic / heatmap is shown (Enter semantics)
+  enteredSiteId: { type: String, default: null },
   notice: { type: String, default: null },
-  // Live events (newest first), read-only: the same feed as the 3D view
-  events: { type: Array, default: () => [] },
   // Cargo shipments (summaries from useTwin): the globe layer does not exist here
   shipments: { type: Array, default: () => [] },
   recentShipments: { type: Array, default: () => [] },
@@ -29,17 +26,8 @@ const props = defineProps({
   // Factory floors (fetched when a factory is selected): siteId -> site / block
   factorySites: { type: Object, default: () => ({}) },
   factoryBlocks: { type: Object, default: () => ({}) },
-  factoryLoading: { type: Boolean, default: false },
-  factoryError: { type: String, default: null },
 });
-const emit = defineEmits([
-  "select-site",
-  "select-node",
-  "open-rack",
-  "retry",
-  "retry-factory",
-  "focus-shipment",
-]);
+const emit = defineEmits(["select-node", "enter-node", "open-rack"]);
 const ft = useFactoryText();
 const tx = useShipmentText();
 // Active first, then the last few arrivals (muted rows)
@@ -53,28 +41,55 @@ const { t, translateWarehouse, translateProductName } = useI18n();
 const { byId, labelOf, classLabel, countsOf, categoryLabel, joinList } =
   useHierarchy();
 
-// Warehouses and factories are listed separately; only warehouses have a layout
-const warehouses = computed(() =>
-  props.sites.filter((s) => s.kind !== "factory"),
-);
-const factories = computed(() =>
-  props.sites
-    .filter((s) => s.kind === "factory")
-    .map((s) => {
-      const node = byId(s.id);
-      return {
-        site: s,
-        name: node ? labelOf(node) : s.name,
-        categories: joinList((s.categories || []).map(categoryLabel)),
-        caps: [s.caps?.port && "port", s.caps?.airfield && "airfield"].filter(
-          Boolean,
-        ),
-        counts: node ? countsOf(node) : null,
-      };
-    }),
-);
-
-const inspectorOpen = ref(true);
+// One card per city (the campus), holding a card per building. Select and
+// Enter work like the 3D campus: a click selects, a double-click or Enter on
+// the selected card opens the building (its schematic or heatmap below).
+const groups = computed(() => {
+  const map = new Map();
+  for (const s of props.sites) {
+    const cid = s.city || s.id;
+    if (!map.has(cid)) map.set(cid, { id: cid, sites: [] });
+    map.get(cid).sites.push(s);
+  }
+  return [...map.values()].map((g) => {
+    const cityNode = byId(`city:${g.id}`);
+    const first = g.sites[0];
+    return {
+      id: g.id,
+      nodeId: `city:${g.id}`,
+      name: cityNode
+        ? labelOf(cityNode)
+        : first.kind === "factory"
+          ? first.name
+          : translateWarehouse(first.name),
+      count:
+        g.sites.length === 1
+          ? t("twin.campus.oneBuilding")
+          : t("twin.campus.buildings", { n: g.sites.length }),
+      buildings: g.sites.map((s) => {
+        const node = byId(s.id);
+        const factory = s.kind === "factory";
+        return {
+          site: s,
+          factory,
+          name: node ? labelOf(node) : s.name,
+          kind: t(`twin.kind.${s.kind}`),
+          categories: joinList(
+            (node?.categories || s.categories || []).map(categoryLabel),
+          ),
+          caps: [s.caps?.port && "port", s.caps?.airfield && "airfield"].filter(
+            Boolean,
+          ),
+          counts: node ? countsOf(node) : null,
+        };
+      }),
+    };
+  });
+});
+// Click selects, double-click opens; on an already selected card the Enter key
+// opens it too (a focused button would otherwise just click again)
+const onCardKey = (id) =>
+  emit(props.selectedNodeId === id ? "enter-node" : "select-node", id);
 
 // ---- factory line schematic ----------------------------------------------------
 // One row per line (production lines first), one real button per cell,
@@ -83,7 +98,7 @@ const inspectorOpen = ref(true);
 const activeFactory = computed(
   () =>
     props.sites.find(
-      (s) => s.id === props.selectedSiteId && s.kind === "factory",
+      (s) => s.id === props.enteredSiteId && s.kind === "factory",
     ) || null,
 );
 const schematic = computed(() => {
@@ -126,10 +141,10 @@ const activeFactoryName = computed(() => {
 // Default to the first warehouse so the heatmap is never empty. A selected
 // factory has no layout, so the heatmap then follows the first warehouse.
 const activeId = computed(() => {
-  const picked = props.sites.find((s) => s.id === props.selectedSiteId);
+  const picked = props.sites.find((s) => s.id === props.enteredSiteId);
   return picked && picked.kind !== "factory"
     ? picked.id
-    : warehouses.value[0]?.id || null;
+    : props.sites.find((s) => s.kind !== "factory")?.id || null;
 });
 
 // Racks that belong to the selected hierarchy node (a slot's SKUs) get an
@@ -145,7 +160,6 @@ const activeSite = computed(
 );
 const layout = computed(() => props.siteData[activeId.value]?.layout || null);
 
-const fmtPct = (v) => (typeof v === "number" ? `${v.toFixed(1)}%` : "-");
 const nameOf = (rack) => {
   const row = props.inventory.get(rack.sku);
   return row ? translateProductName(row.name) : rack.sku;
@@ -186,93 +200,70 @@ const label = (rack) =>
 <template>
   <div class="fallback">
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <p v-if="loading && !sites.length" class="state-msg" role="status">
-      {{ t("twin.loading") }}
-    </p>
-    <div v-else-if="error" class="state-msg" role="alert">
-      <p>{{ error }}</p>
-      <button type="button" class="btn" @click="emit('retry')">
-        {{ t("twin.retry") }}
-      </button>
-    </div>
 
     <section :aria-label="t('twin.fallback.sites')">
-      <ul class="cards">
-        <li v-for="s in warehouses" :key="s.id">
+      <ul class="cities">
+        <li v-for="g in groups" :key="g.id" class="city">
           <button
             type="button"
-            class="card"
-            :class="{ active: activeId === s.id }"
-            :aria-pressed="activeId === s.id"
-            @click="emit('select-node', s.id)"
+            class="city-head"
+            :class="{ active: selectedNodeId === g.nodeId }"
+            :aria-pressed="selectedNodeId === g.nodeId"
+            :aria-label="
+              t('twin.campus.card', { name: g.name, count: g.count })
+            "
+            @click="emit('select-node', g.nodeId)"
           >
-            <span class="card-name">{{ translateWarehouse(s.name) }}</span>
-            <dl class="card-kpis">
-              <div>
-                <dt>{{ t("twin.kpi.openOrders") }}</dt>
-                <dd>{{ kpis[s.id]?.open_orders ?? "-" }}</dd>
-              </div>
-              <div>
-                <dt>{{ t("twin.kpi.inTransit") }}</dt>
-                <dd>{{ kpis[s.id]?.in_transit ?? "-" }}</dd>
-              </div>
-              <div>
-                <dt>{{ t("twin.kpi.lowStock") }}</dt>
-                <dd>{{ kpis[s.id]?.low_stock_count ?? "-" }}</dd>
-              </div>
-              <div>
-                <dt>{{ t("twin.kpi.utilisation") }}</dt>
-                <dd>{{ fmtPct(kpis[s.id]?.utilisation_pct) }}</dd>
-              </div>
-            </dl>
+            <span class="city-name">{{ g.name }}</span>
+            <span class="city-count">{{ g.count }}</span>
           </button>
-        </li>
-      </ul>
-    </section>
-
-    <section v-if="factories.length" :aria-label="t('twin.factories.title')">
-      <h3 class="heat-title">
-        {{ t("twin.factories.title") }}
-        <span class="chip-demo">{{ t("twin.demo.chip") }}</span>
-      </h3>
-      <ul class="cards">
-        <li v-for="f in factories" :key="f.site.id">
-          <button
-            type="button"
-            class="card"
-            :class="{ active: selectedNodeId === f.site.id }"
-            :aria-pressed="selectedNodeId === f.site.id"
-            @click="emit('select-node', f.site.id)"
-          >
-            <span class="card-name"
-              >{{ f.name }}
-              <span class="chip-demo">{{ t("twin.demo.chip") }}</span></span
-            >
-            <dl class="card-kpis">
-              <div class="wide">
-                <dt>{{ t("twin.factories.categories") }}</dt>
-                <dd>{{ f.categories || "-" }}</dd>
-              </div>
-              <div>
-                <dt>{{ t("twin.factories.lines") }}</dt>
-                <dd>{{ f.counts?.lines ?? "-" }}</dd>
-              </div>
-              <div>
-                <dt>{{ t("twin.factories.cells") }}</dt>
-                <dd>{{ f.counts?.cells ?? "-" }}</dd>
-              </div>
-              <div class="wide">
-                <dt>{{ t("twin.inspector.capabilities") }}</dt>
-                <dd>
-                  {{
-                    f.caps.length
-                      ? joinList(f.caps.map((c) => t(`twin.inspector.${c}`)))
-                      : "-"
-                  }}
-                </dd>
-              </div>
-            </dl>
-          </button>
+          <ul class="cards">
+            <li v-for="b in g.buildings" :key="b.site.id">
+              <button
+                type="button"
+                class="card"
+                :class="{
+                  active: selectedNodeId === b.site.id,
+                  entered: enteredSiteId === b.site.id,
+                }"
+                :aria-pressed="selectedNodeId === b.site.id"
+                :aria-current="enteredSiteId === b.site.id ? 'true' : undefined"
+                @click="emit('select-node', b.site.id)"
+                @dblclick="emit('enter-node', b.site.id)"
+                @keydown.enter.prevent="onCardKey(b.site.id)"
+              >
+                <span class="card-name">{{ b.name }}</span>
+                <span class="card-meta">{{ b.kind }}</span>
+                <dl v-if="b.factory" class="card-kpis">
+                  <div class="wide">
+                    <dt>{{ t("twin.factories.categories") }}</dt>
+                    <dd>{{ b.categories || "-" }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t("twin.factories.lines") }}</dt>
+                    <dd>{{ b.counts?.lines ?? "-" }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t("twin.factories.cells") }}</dt>
+                    <dd>{{ b.counts?.cells ?? "-" }}</dd>
+                  </div>
+                  <div class="wide">
+                    <dt>{{ t("twin.inspector.capabilities") }}</dt>
+                    <dd>
+                      {{
+                        b.caps.length
+                          ? joinList(
+                              b.caps.map((c) => t(`twin.inspector.${c}`)),
+                            )
+                          : "-"
+                      }}
+                    </dd>
+                  </div>
+                </dl>
+                <span v-else class="card-meta">{{ b.categories || "-" }}</span>
+              </button>
+            </li>
+          </ul>
         </li>
       </ul>
     </section>
@@ -284,19 +275,9 @@ const label = (rack) =>
     >
       <h3 class="heat-title">
         {{ t("twin.factory.schematic", { name: activeFactoryName }) }}
-        <span class="chip-demo">{{ t("twin.demo.chip") }}</span>
       </h3>
       <p class="hint">{{ t("twin.factory.schematicHint") }}</p>
-      <p v-if="factoryLoading" class="state-msg" role="status">
-        {{ t("twin.factory.loading") }}
-      </p>
-      <div v-else-if="factoryError" class="state-msg" role="alert">
-        <p>{{ factoryError }}</p>
-        <button type="button" class="btn" @click="emit('retry-factory')">
-          {{ t("twin.retry") }}
-        </button>
-      </div>
-      <p v-else-if="!schematic.length" class="hint">
+      <p v-if="!schematic.length" class="hint">
         {{ t("twin.factory.noData") }}
       </p>
       <div v-else class="sch">
@@ -324,16 +305,6 @@ const label = (rack) =>
             </button>
           </div>
         </div>
-      </div>
-      <div
-        class="legend"
-        role="group"
-        :aria-label="t('twin.legend.cellStates')"
-      >
-        <span v-for="code in 6" :key="code" class="legend-item"
-          ><span class="sw lamp" :class="`st-${ft.stateKey(code - 1)}`"></span
-          >{{ ft.stateLabel(code - 1) }}</span
-        >
       </div>
     </section>
 
@@ -375,14 +346,7 @@ const label = (rack) =>
                 <span class="sid">{{ r.s.id }}</span>
               </th>
               <td>
-                {{ tx.siteLabel(r.s.from) }}
-                <span v-if="tx.isDemoSite(r.s.from)" class="chip-demo">{{
-                  t("twin.demo.chip")
-                }}</span>
-                &gt; {{ tx.siteLabel(r.s.to) }}
-                <span v-if="tx.isDemoSite(r.s.to)" class="chip-demo">{{
-                  t("twin.demo.chip")
-                }}</span>
+                {{ tx.siteLabel(r.s.from) }} &gt; {{ tx.siteLabel(r.s.to) }}
               </td>
               <td>{{ tx.sourceLabel(r.s) }}</td>
               <td>{{ tx.urgencyLabel(r.s) }}</td>
@@ -403,17 +367,6 @@ const label = (rack) =>
         </table>
       </div>
     </section>
-
-    <TwinInspector
-      :node-id="selectedNodeId"
-      :kpis="kpis"
-      :site-data="siteData"
-      :inventory="inventory"
-      :factory-blocks="factoryBlocks"
-      :open="inspectorOpen"
-      @toggle="inspectorOpen = $event"
-      @open-rack="emit('open-rack', $event)"
-    />
 
     <section v-if="activeSite && layout" class="heat-wrap">
       <h3 class="heat-title">
@@ -470,36 +423,7 @@ const label = (rack) =>
           })
         }}
       </p>
-      <div class="legend" role="group" :aria-label="t('twin.legend.title')">
-        <span class="legend-item"
-          ><span class="sw ok"></span>{{ t("twin.legend.rackOk") }}</span
-        >
-        <span class="legend-item"
-          ><span class="sw low"></span>{{ t("twin.legend.rackLow") }}</span
-        >
-        <span class="legend-item"
-          ><span class="sw critical"></span
-          >{{ t("twin.legend.rackCritical") }}</span
-        >
-        <span class="legend-item"
-          ><span class="sw filler"></span
-          >{{ t("twin.legend.rackFiller") }}</span
-        >
-      </div>
     </section>
-
-    <!-- Read-only live feed; the stream keeps running while the fallback shows -->
-    <div class="feed-wrap">
-      <!-- A selected factory scopes the list to that factory (recent events of
-           its lines and cells); otherwise all sites -->
-      <TwinFeed
-        :events="events"
-        :sites="sites"
-        :mode="activeFactory ? 'site' : 'globe'"
-        :active-site-id="activeFactory ? activeFactory.id : activeId"
-        :node-id="selectedNodeId"
-      />
-    </div>
   </div>
 </template>
 
@@ -535,9 +459,9 @@ const label = (rack) =>
 
 .ship-table thead th {
   color: var(--muted);
-  font-size: 0.6875rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-size: 0.75rem;
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .ship-table th[scope="row"] {
@@ -560,38 +484,76 @@ const label = (rack) =>
   color: var(--muted);
 }
 
-.ship-table .chip-demo {
-  padding: 0 0.375rem;
-  border: 1px solid var(--link);
-  border-radius: 999px;
-  color: var(--link);
-  font-size: 0.6875rem;
-}
-
-/* TwinFeed sizes itself with a flex basis, so give it a column of fixed height */
-.feed-wrap {
-  display: flex;
-  flex-direction: column;
-  height: 20rem;
-}
-
+/* The scrolling 2D viewport. The side padding keeps the content clear of the
+   40 px dock rails; the top padding clears the KPI strip. */
 .fallback {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  gap: 16px;
+  height: 100%;
+  padding: 48px 56px 16px;
+  overflow-y: auto;
   background: var(--bg);
   color: var(--text);
 }
 
+@media (max-width: 767px) {
+  .fallback {
+    padding: 44px 56px 12px 12px;
+  }
+}
+
 .notice,
-.hint,
-.state-msg {
+.hint {
   margin: 0;
   font-size: 0.8125rem;
   color: var(--muted);
+}
+
+.cities {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.city-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.city-head.active {
+  border-color: var(--primary);
+}
+
+.city-head:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.city-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.city-count {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.card.entered {
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
 }
 
 .cards {
@@ -622,8 +584,7 @@ const label = (rack) =>
 }
 
 .card:focus-visible,
-.seg:focus-visible,
-.btn:focus-visible {
+.seg:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -642,10 +603,17 @@ const label = (rack) =>
 }
 
 .card-kpis dt {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.card-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 
 .card-kpis dd {
@@ -656,7 +624,11 @@ const label = (rack) =>
 
 .heat-title {
   margin: 0 0 0.25rem;
-  font-size: 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  /* the app-wide Mission rule upper-cases h3: sentence case here */
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .heat {
@@ -698,22 +670,13 @@ const label = (rack) =>
 }
 
 .seg-status {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .seg.focus {
   outline: 2px solid var(--link);
   outline-offset: 1px;
-}
-
-.chip-demo {
-  padding: 0 0.375rem;
-  border: 1px solid var(--link);
-  border-radius: 999px;
-  color: var(--link);
-  font-size: 0.6875rem;
-  font-weight: 600;
 }
 
 .card-kpis .wide {
@@ -743,38 +706,6 @@ const label = (rack) =>
   opacity: 0.5;
 }
 
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  font-size: 0.75rem;
-}
-
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.sw {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-}
-.sw.ok {
-  background: var(--success-text);
-}
-.sw.low {
-  background: var(--warning-text);
-}
-.sw.critical {
-  background: var(--danger-text);
-}
-.sw.filler {
-  background: var(--muted);
-  opacity: 0.45;
-}
-
 .st-running {
   --st: var(--state-running);
 }
@@ -793,10 +724,6 @@ const label = (rack) =>
 .st-changeover {
   --st: var(--state-changeover);
 }
-.sw.lamp {
-  background: var(--st);
-}
-
 .sch {
   display: flex;
   flex-direction: column;
@@ -859,7 +786,7 @@ const label = (rack) =>
 .sch-state {
   /* text a little toward --text: the pure state colours are < 4.5:1 on light */
   color: color-mix(in srgb, var(--st) 70%, var(--text));
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
@@ -868,15 +795,5 @@ const label = (rack) =>
     grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
   }
-}
-
-.btn {
-  padding: 0.375rem 0.875rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
 }
 </style>

@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  BackSide,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -8,7 +9,6 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
-  NormalBlending,
   OctahedronGeometry,
   Points,
   Quaternion,
@@ -19,6 +19,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { latLngToVec3 } from "./geo.js";
+import { GLOBE } from "./studioPalette.js";
 
 const SEA_RADIUS = 0.985; // just under the dots so they never z-fight with the sea
 const DOT_WORLD_SIZE = 0.016; // dot diameter in globe radii
@@ -45,6 +46,9 @@ const LAND_FRAG = /* glsl */ `
     if (d > 0.5) discard;
     float a = smoothstep(0.5, 0.32, d) * uOpacity;
     gl_FragColor = vec4(uColor, a);
+    // Same tone mapping + encoding as the composer's OutputPass, so the
+    // direct (Low) path and the composer path give the same pixels
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
@@ -70,6 +74,37 @@ const SEA_FRAG = /* glsl */ `
   void main() {
     float f = pow(1.0 - max(dot(normalize(vN), normalize(vV)), 0.0), 2.6);
     gl_FragColor = vec4(mix(uSea, uRim, f * uRimStrength), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+// Atmosphere: a slightly larger sphere seen from inside (BackSide), additive.
+// On its visible back faces the view-space normal points away from the camera
+// (dot < 0): 0 at the halo's own silhouette, -CUTOFF where it meets the globe's
+// silhouette. The glow is strongest next to the globe and fades outward.
+const HALO_RADIUS = 1.12;
+const HALO_CUTOFF = Math.sqrt(1 - 1 / (HALO_RADIUS * HALO_RADIUS));
+const HALO_VERT = /* glsl */ `
+  varying vec3 vN;
+  varying vec3 vV;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vN = normalize(normalMatrix * normal);
+    vV = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const HALO_FRAG = /* glsl */ `
+  uniform vec3 uHalo;
+  uniform float uCutoff;
+  varying vec3 vN;
+  varying vec3 vV;
+  void main() {
+    float g = clamp(-dot(normalize(vN), vV) / uCutoff, 0.0, 1.0);
+    float a = pow(g, 3.0) * 0.55;
+    gl_FragColor = vec4(uHalo, a);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
@@ -99,6 +134,24 @@ export function createGlobe({
   const sea = new Mesh(new SphereGeometry(SEA_RADIUS, 64, 48), seaMat);
   sea.renderOrder = 0;
   group.add(sea);
+
+  // Atmosphere halo (one more draw call, behind everything else)
+  const haloMat = new ShaderMaterial({
+    vertexShader: HALO_VERT,
+    fragmentShader: HALO_FRAG,
+    uniforms: {
+      uHalo: { value: new Color(GLOBE.halo) },
+      uCutoff: { value: HALO_CUTOFF },
+    },
+    side: BackSide,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+  });
+  const halo = new Mesh(new SphereGeometry(HALO_RADIUS, 48, 32), haloMat);
+  halo.renderOrder = -1;
+  halo.userData.noAO = true;
+  group.add(halo);
 
   // Land dots
   const landGeo = new BufferGeometry();
@@ -234,21 +287,18 @@ export function createGlobe({
   controls.addEventListener("start", onStart);
   controls.addEventListener("end", onEnd);
 
+  // The globe has its own palette (studioPalette.GLOBE): it looks the same in
+  // every app theme. Called again on a theme change only to reset the rings.
   function applyTheme() {
-    const c = bridge.colors;
-    const mission = bridge.theme === "mission";
-    seaMat.uniforms.uSea.value.copy(c.surface);
-    seaMat.uniforms.uRim.value.copy(c.link);
-    // Mission Control: glowing additive dots; other themes: plain alpha dots
-    landMat.uniforms.uColor.value.copy(c.link);
-    landMat.blending = mission ? AdditiveBlending : NormalBlending;
-    landMat.uniforms.uOpacity.value = mission ? 0.85 : 0.9;
-    landMat.needsUpdate = true;
-    coneMat.color.copy(c.warning);
-    factoryMat.color.copy(c.link);
-    ringMat.color.copy(c.warning);
+    seaMat.uniforms.uSea.value.set(GLOBE.sea);
+    seaMat.uniforms.uRim.value.set(GLOBE.rim);
+    landMat.uniforms.uColor.value.set(GLOBE.land);
+    landMat.uniforms.uOpacity.value = 0.9;
+    coneMat.color.set(GLOBE.warehouse);
+    factoryMat.color.set(GLOBE.factory);
+    ringMat.color.set(GLOBE.warehouse);
     for (const m of markers) {
-      m.ring.material.color.copy(m.factory ? c.link : c.warning);
+      m.ring.material.color.set(m.factory ? GLOBE.factory : GLOBE.warehouse);
       m.alertShown = false;
     }
   }
@@ -263,12 +313,8 @@ export function createGlobe({
       const showAlert = m.alert > 0;
       if (showAlert !== !!m.alertShown) {
         m.alertShown = showAlert;
-        m.ring.material.color.copy(
-          showAlert
-            ? bridge.colors.danger
-            : m.factory
-              ? bridge.colors.link
-              : bridge.colors.warning,
+        m.ring.material.color.set(
+          showAlert ? GLOBE.alert : m.factory ? GLOBE.factory : GLOBE.warehouse,
         );
       }
       if (reducedMotion) {

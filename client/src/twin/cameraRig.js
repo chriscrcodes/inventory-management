@@ -1,7 +1,8 @@
 import { Quaternion, Vector3 } from "three";
 import { easeInOutCubic, latLngToVec3 } from "./geo.js";
 
-// Camera state machine: globe -> region -> site (a warehouse or factory floor). The globe
+// Camera state machine: globe -> region -> campus (the buildings of one city)
+// -> site (a warehouse or factory floor). The globe
 // and the floor orbit the origin, so one spherical-path tween covers those
 // transitions (slerp the direction, lerp the distance, look at the origin).
 // Inside a site, pan() also moves the orbit target so a node (area, line,
@@ -32,6 +33,11 @@ const WAREHOUSE_FIT_WIDTH = 59; // ~ half-width 24 m / tan(fov/2), tuned by eye
 const FACTORY_DIR = new Vector3(0, 40, 30).normalize();
 const FACTORY_HOME_MIN = 96;
 const FACTORY_FIT_WIDTH = 130;
+// Campus home: a high three-quarter view of the whole city site (buildings,
+// quay, apron); the distance comes from the scene's extents, see campusHome()
+const CAMPUS_DIR = new Vector3(0, 40, 30).normalize();
+const CAMPUS_MIN_DIST = 70;
+const CAMPUS_SHIFT = 0.15; // of the campus width
 // The HUD panels cover the right of the stage, so the floor is framed a few
 // metres to the left of centre (the orbit target moves with it)
 const FACTORY_HOME_SHIFT_X = 6;
@@ -39,12 +45,14 @@ const FACTORY_HOME_SHIFT_X = 6;
 // Orbit limits per state ("free" is used only while a tween drives the camera
 // so OrbitControls does not clamp the path)
 const CLAMPS = {
-  free: { min: 0.5, max: 200, polarMin: 0, polarMax: Math.PI },
+  free: { min: 0.5, max: 400, polarMin: 0, polarMax: Math.PI },
   globe: { min: 1.6, max: 4.5, polarMin: 0, polarMax: Math.PI },
   region: { min: 1.2, max: 2.8, polarMin: 0, polarMax: Math.PI },
   // Keep the camera above the floor and inside a useful range
   // min 3.5 so a single cell can be framed up close
   site: { min: 3.5, max: 170, polarMin: 0.25, polarMax: 1.45 },
+  // The campus is ~250 m across: it needs a longer reach than a floor (170)
+  campus: { min: 20, max: 340, polarMin: 0.25, polarMax: 1.45 },
 };
 
 export function createCameraRig({
@@ -58,9 +66,11 @@ export function createCameraRig({
   getFocus, // (nodeId) -> { center: {x, z}, size } | null, from the active site scene
   onFocus, // (nodeId | null) -> void: the scene outlines the focused node
 }) {
-  const sites = new Map(); // id -> { lat, lng, kind }
-  let mode = "globe";
+  const sites = new Map(); // id -> { lat, lng, kind, city }
+  const cities = new Map(); // id -> { lat, lng }
+  let mode = "globe"; // globe | region | campus | site
   let siteId = null;
+  let cityId = null; // the campus on screen (or the city of the entered site)
   let focusId = null; // node the camera is framing (or a selected factory node)
   let busy = false;
   let pending = null; // latest command received while busy (runs afterwards)
@@ -81,7 +91,7 @@ export function createCameraRig({
 
   const emit = () => {
     const s = state();
-    const key = `${s.mode}|${s.siteId}|${s.focusId}|${s.tweening}`;
+    const key = `${s.mode}|${s.siteId}|${s.cityId}|${s.focusId}|${s.tweening}`;
     if (key === lastEmitted) return;
     lastEmitted = key;
     onChange?.(s);
@@ -91,16 +101,20 @@ export function createCameraRig({
     return {
       mode,
       siteId,
+      cityId,
       siteKind: (siteId && sites.get(siteId)?.kind) || null,
       focusId,
       tweening: busy || !!pending,
     };
   }
 
+  // Globe direction of a city (the marker position) or, failing that, a site
   const dirOf = (id) => {
-    const s = sites.get(id);
+    const s = cities.get(id) || sites.get(id);
     return s ? latLngToVec3(s.lat, s.lng, 1) : null;
   };
+  const cityOf = (id) => sites.get(id)?.city || id;
+  const inScene = () => mode === "site" || mode === "campus";
 
   function applyClamps(kind) {
     const c = CLAMPS[kind];
@@ -227,7 +241,32 @@ export function createCameraRig({
     return [pan(resolve, PAN_SECONDS)];
   }
 
-  const homeView = () => siteHome(siteId);
+  // Campus home: fit the whole campus (width by the aspect ratio, depth after
+  // foreshortening by the camera elevation) around its centre
+  function campusHome() {
+    const f = getFocus?.("campus");
+    if (!f)
+      return {
+        pos: CAMPUS_DIR.clone().multiplyScalar(160),
+        target: new Vector3(),
+      };
+    const aspect = Math.max(0.2, camera.aspect || 1.5);
+    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+    const sinEl = CAMPUS_DIR.y;
+    const distW = ((f.w / 2) * 1.36) / (tanHalf * aspect);
+    const distD = (((f.d * sinEl + 14) / 2) * 1.12) / tanHalf;
+    // A portrait phone cannot fit the whole campus within the orbit limit:
+    // stay inside it (the user zooms and pans from there)
+    const dist = Math.min(
+      CLAMPS.campus.max * 0.97,
+      Math.max(CAMPUS_MIN_DIST, distW, distD),
+    );
+    // The docks cover the right of the stage: frame the campus a little to
+    // the left of centre (the orbit target moves east with it)
+    const target = new Vector3(f.center.x + f.w * CAMPUS_SHIFT, 0, f.center.z);
+    return { pos: target.clone().addScaledVector(CAMPUS_DIR, dist), target };
+  }
+  const homeView = () => (mode === "campus" ? campusHome() : siteHome(siteId));
 
   // Camera pose framing a node: ~40 degrees elevation, distance from its size.
   // Falls back to the site home view when the scene knows no rectangle for it.
@@ -255,9 +294,9 @@ export function createCameraRig({
 
   const currentDir = () => camera.position.clone().normalize();
 
-  // Replace the warehouse floor by the globe, camera framed on the site
+  // Replace the campus or the floor by the globe, camera framed on the city
   function leaveSteps() {
-    const id = siteId;
+    const id = mode === "campus" ? cityId : siteId;
     const fd = reducedMotion ? CUT_FADE_SECONDS : FADE_SECONDS;
     return [
       fade(0, 1, fd),
@@ -273,14 +312,31 @@ export function createCameraRig({
     ];
   }
 
+  // Fade through a scene swap (site <-> campus <-> site): no flight, the
+  // scenes share no coordinates
+  const swapSteps = (swapIn) => {
+    const fd = reducedMotion ? CUT_FADE_SECONDS : FADE_SECONDS;
+    return [fade(0, 1, fd), call(swapIn), fade(1, 0, fd)];
+  };
+
   // ---- commands (planned when they start, so they see the live state) ----
-  function planEnter(id) {
+  // Fly to a city on the globe, then swap to `swapIn`'s scene at the fade's
+  // midpoint. Coming from a campus or a floor there is no globe flight.
+  function planSwapTo(id, swapIn) {
     const dir = dirOf(id);
     if (!dir) return [];
+    if (inScene()) return swapSteps(swapIn);
+    if (reducedMotion) return swapSteps(swapIn);
+    return [
+      fly(() => ({ dir, dist: ENTER_DIST }), FLY_SECONDS),
+      ...swapSteps(swapIn),
+    ];
+  }
+
+  // Enter a building (its floor)
+  function planEnter(id) {
     if (mode === "site" && siteId === id) return [];
-    const steps = [];
-    if (mode === "site") steps.push(...leaveSteps());
-    const swapIn = () => {
+    return planSwapTo(id, () => {
       onSwap("site", id);
       const home = siteHome(id);
       camera.position.copy(home.pos);
@@ -288,36 +344,40 @@ export function createCameraRig({
       camera.lookAt(home.target);
       mode = "site";
       siteId = id;
+      cityId = cityOf(id);
       focusId = null;
       onFocus?.(null);
       emit();
-    };
-    if (reducedMotion) {
-      steps.push(
-        fade(0, 1, CUT_FADE_SECONDS),
-        call(swapIn),
-        fade(1, 0, CUT_FADE_SECONDS),
-      );
-    } else {
-      // Fly to the site, then fade through the scene swap at the midpoint
-      steps.push(
-        fly(() => ({ dir, dist: ENTER_DIST }), FLY_SECONDS),
-        fade(0, 1, FADE_SECONDS),
-        call(swapIn),
-        fade(1, 0, FADE_SECONDS),
-      );
-    }
-    return steps;
+    });
+  }
+
+  // Open the campus of a city (from the globe, another campus or a floor)
+  function planCampus(city) {
+    if (mode === "campus" && cityId === city) return [];
+    return planSwapTo(city, () => {
+      onSwap("campus", city);
+      const home = campusHome();
+      camera.position.copy(home.pos);
+      controls.target.copy(home.target);
+      camera.lookAt(home.target);
+      mode = "campus";
+      cityId = city;
+      siteId = null;
+      focusId = null;
+      onFocus?.(null);
+      emit();
+    });
   }
 
   function planFace(id) {
     const dir = dirOf(id);
     if (!dir) return [];
     const steps = [];
-    if (mode === "site") steps.push(...leaveSteps());
+    if (inScene()) steps.push(...leaveSteps());
     const arrive = () => {
       mode = "region";
       siteId = id;
+      cityId = cityOf(id);
       focusId = null;
       emit();
     };
@@ -341,7 +401,7 @@ export function createCameraRig({
   // on where the shipment is NOW, not where it was when the command started.
   function planFaceLatLng(at) {
     const steps = [];
-    if (mode === "site") steps.push(...leaveSteps());
+    if (inScene()) steps.push(...leaveSteps());
     const dirNow = () => {
       const p = at();
       return p ? latLngToVec3(p.lat, p.lng, 1) : currentDir();
@@ -349,6 +409,7 @@ export function createCameraRig({
     const arrive = () => {
       mode = "region";
       siteId = null;
+      cityId = null;
       focusId = null;
       follow = at; // keep following after the flight
       emit();
@@ -372,10 +433,11 @@ export function createCameraRig({
   function planGlobe() {
     if (mode === "globe") return [];
     const steps = [];
-    if (mode === "site") steps.push(...leaveSteps());
+    if (inScene()) steps.push(...leaveSteps());
     const arrive = () => {
       mode = "globe";
       siteId = null;
+      cityId = null;
       focusId = null;
       emit();
     };
@@ -401,11 +463,17 @@ export function createCameraRig({
     return [call(() => setFocus(null)), ...panSteps(homeView)];
   }
 
-  // Go to a hierarchy node. target = { id, level, siteId }. Planned when the
-  // command starts, so it sees the live state (latest command wins).
+  // Go to a hierarchy node. target = { id, level, siteId, cityId?, enter? }.
+  // Planned when the command starts, so it sees the live state (latest command
+  // wins). A city opens its campus; a site opens its campus too (the building
+  // is only selected there) unless `enter` asks for the floor; deeper nodes
+  // always enter their site.
   function planGoTo(tg) {
+    if (tg.level === "city") return planCampus(tg.cityId);
     if (tg.level === "enterprise" || !tg.siteId) return planGlobe();
     const sameSite = mode === "site" && siteId === tg.siteId;
+    if (tg.level === "site" && !tg.enter && !sameSite)
+      return planCampus(cityOf(tg.siteId));
     const steps = sameSite ? [] : planEnter(tg.siteId);
     if (tg.level === "site") {
       // Entering lands on the home view; inside the site, pan back to it
@@ -420,7 +488,7 @@ export function createCameraRig({
   }
 
   function planReset() {
-    if (mode === "site") return planHome();
+    if (inScene()) return planHome();
     const target =
       mode === "region" && dirOf(siteId)
         ? { dir: dirOf(siteId), dist: REGION_DIST }
@@ -528,8 +596,13 @@ export function createCameraRig({
           lat: s.lat,
           lng: s.lng,
           kind: s.kind || "warehouse",
+          city: s.city || s.id,
         });
       }
+    },
+    setCities(list) {
+      cities.clear();
+      for (const c of list) cities.set(c.id, { lat: c.lat, lng: c.lng });
     },
     stopFollow() {
       follow = null;
@@ -537,6 +610,7 @@ export function createCameraRig({
     goTo: (tg) => run(() => planGoTo(tg)),
     clearFocus: () => run(planHome),
     enter: (id) => run(() => planEnter(id)),
+    enterCampus: (city) => run(() => planCampus(city)),
     faceSite: (id) => run(() => planFace(id)),
     // lat/lng, or a getter returning { lat, lng } to keep following
     faceLatLng: (a, b) =>

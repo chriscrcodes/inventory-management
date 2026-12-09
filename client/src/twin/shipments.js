@@ -1,9 +1,7 @@
 import {
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   Color,
-  ConeGeometry,
   DoubleSide,
   Group,
   InstancedMesh,
@@ -17,8 +15,9 @@ import {
   Sphere,
   Vector3,
 } from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { buildGlobeVehicles } from "./globeVehicles.js";
 import { createRoute } from "./routes.js";
+import { GLOBE } from "./studioPalette.js";
 
 // Cargo vehicles on the globe: planes, ships and trucks. Everything here is a
 // plain three.js layer (no Vue): the engine feeds it state frames and calls
@@ -44,53 +43,43 @@ const REF_DIST = 3.3; // camera distance at which vehicles have scale 1
 const UP = new Vector3(0, 1, 0);
 const AXIS_X = new Vector3(1, 0, 0);
 
-// Vehicle models. Local axes: +Z forward, +Y up (the radial direction on the
-// globe), sizes in globe radii (a plane is ~3 degrees long).
-function buildGeometries() {
-  const plane = mergeGeometries([
-    // fuselage: cone with the tip forward
-    new ConeGeometry(0.0075, 0.056, 8).rotateX(Math.PI / 2),
-    // swept wing and tail plane
-    new BoxGeometry(0.056, 0.003, 0.016).translate(0, 0, -0.004),
-    new BoxGeometry(0.02, 0.003, 0.009).translate(0, 0, -0.026),
-  ]);
-  const ship = mergeGeometries([
-    new BoxGeometry(0.018, 0.009, 0.05).translate(0, 0.0045, -0.004),
-    // pointed bow
-    new ConeGeometry(0.0127, 0.022, 4)
-      .rotateY(Math.PI / 4)
-      .rotateX(Math.PI / 2)
-      .translate(0, 0.0045, 0.032),
-    // deckhouse
-    new BoxGeometry(0.011, 0.009, 0.014).translate(0, 0.013, -0.016),
-  ]);
-  const truck = mergeGeometries([
-    new BoxGeometry(0.014, 0.012, 0.03).translate(0, 0.006, -0.007),
-    new BoxGeometry(0.014, 0.009, 0.011).translate(0, 0.0045, 0.0165),
-  ]).scale(1.4, 1.4, 1.4); // trucks are the smallest shape: enlarge
-  return { plane, ship, truck };
-}
+// Vehicle models (globeVehicles.js): a recognisable ship, plane and truck, each
+// with a near level (zoomed in) and a far level (default distance / Low tier).
+// Local axes: +Z forward, +Y up (the radial direction on the globe).
+const NEAR_DIST = 2.6; // camera distance below which the near level is drawn
 
-export function createShipmentLayer({ bridge }) {
+export function createShipmentLayer() {
   const group = new Group();
   group.renderOrder = 3;
 
-  const geos = buildGeometries();
-  const vehicleMat = new MeshBasicMaterial({ color: 0xffffff });
+  const geos = buildGlobeVehicles();
+  // Vertex colours carry the livery and the baked light; the instance colour
+  // tints (amber for urgent shipments)
+  const vehicleMat = new MeshBasicMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+  });
+  // meshes[mode] = { near, far }: ONE of them is drawn per frame (3 draw
+  // calls in all), chosen by the camera distance
   const meshes = {};
   // slot -> shipment id, per mode (for debugging / picking by slot)
   const slotIds = {};
   for (const mode of MODES) {
-    const mesh = new InstancedMesh(geos[mode], vehicleMat, CAPACITY);
-    mesh.count = 0;
-    mesh.frustumCulled = false; // instances move; the layer has its own gate
-    mesh.renderOrder = 3;
-    mesh.userData.mode = mode;
-    mesh.setColorAt(0, new Color(1, 1, 1)); // allocates instanceColor
-    group.add(mesh);
-    meshes[mode] = mesh;
+    meshes[mode] = {};
+    for (const lod of ["near", "far"]) {
+      const mesh = new InstancedMesh(geos[mode][lod], vehicleMat, CAPACITY);
+      mesh.count = 0;
+      mesh.frustumCulled = false; // instances move; the layer has its own gate
+      mesh.renderOrder = 3;
+      mesh.userData.mode = mode;
+      mesh.userData.lod = lod;
+      mesh.setColorAt(0, new Color(1, 1, 1)); // allocates instanceColor
+      group.add(mesh);
+      meshes[mode][lod] = mesh;
+    }
     slotIds[mode] = new Array(CAPACITY).fill(null);
   }
+  let lowTier = false; // Low quality: the far level only
 
   // Lanes: pre-allocated vertex buffer, drawRange set per rebuild
   const laneGeo = new BufferGeometry();
@@ -240,6 +229,8 @@ export function createShipmentLayer({ bridge }) {
   const by = new Vector3();
   const bz = new Vector3();
   const tmpColor = new Color();
+  const vehicleColor = new Color(GLOBE.vehicle);
+  const urgentColor = new Color(GLOBE.urgent);
   const quat = new Quaternion();
   const rv = new Vector3();
 
@@ -252,8 +243,10 @@ export function createShipmentLayer({ bridge }) {
     );
     const ease = Math.exp(-dt * 5);
     const counts = { plane: 0, ship: 0, truck: 0 };
-    const text = bridge.colors.text;
-    const warn = bridge.colors.warning;
+    const lod =
+      !lowTier && camera.position.length() < NEAR_DIST ? "near" : "far";
+    const text = vehicleColor;
+    const warn = urgentColor;
     let moved = false;
 
     for (const [id, r] of recs) {
@@ -275,7 +268,7 @@ export function createShipmentLayer({ bridge }) {
       r.shown = r.status !== "berthed" && counts[r.mode] < CAPACITY;
       if (!r.shown) continue;
       const slot = counts[r.mode]++;
-      const mesh = meshes[r.mode];
+      const mesh = meshes[r.mode][lod];
       slotIds[r.mode][slot] = id;
 
       const emphasis = id === selectedId || id === hoveredId ? 1.35 : 1;
@@ -309,10 +302,13 @@ export function createShipmentLayer({ bridge }) {
     if (!selectedId || !recs.get(selectedId)?.shown) ring.visible = false;
 
     for (const mode of MODES) {
-      const mesh = meshes[mode];
-      mesh.count = counts[mode];
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      for (const level of ["near", "far"]) {
+        const mesh = meshes[mode][level];
+        // Only the chosen level has instances (a count of 0 draws nothing)
+        mesh.count = level === lod ? counts[mode] : 0;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
     }
 
     if (lanesDirty || (moved && now * 1000 - lastLaneBuild > LANE_REBUILD_MS)) {
@@ -425,9 +421,9 @@ export function createShipmentLayer({ bridge }) {
   }
 
   function applyTheme() {
-    const c = bridge.colors;
-    laneMat.color.copy(c.text);
-    ringMat.color.copy(c.primary);
+    // Fixed globe palette (see studioPalette.GLOBE), not the app theme
+    laneMat.color.set(GLOBE.lane);
+    ringMat.color.set(GLOBE.select);
   }
   applyTheme();
 
@@ -436,8 +432,10 @@ export function createShipmentLayer({ bridge }) {
     disposed = true;
     group.removeFromParent();
     for (const mode of MODES) {
-      meshes[mode].dispose(); // frees the instance buffers
-      geos[mode].dispose();
+      for (const lod of ["near", "far"]) {
+        meshes[mode][lod].dispose(); // frees the instance buffers
+        geos[mode][lod].dispose();
+      }
     }
     vehicleMat.dispose();
     laneGeo.dispose();
@@ -470,6 +468,21 @@ export function createShipmentLayer({ bridge }) {
         if (id.startsWith(prefix)) recs.delete(id);
       lanesDirty = true;
     },
+    // Quality tier: Low draws the far (simplest) level only
+    setTier(tier) {
+      lowTier = tier === "low";
+    },
+    // DEV: triangles per instance of each level, and the level in use
+    debugLods: () =>
+      Object.fromEntries(
+        MODES.map((m) => [
+          m,
+          {
+            near: geos[m].near.attributes.position.count / 3,
+            far: geos[m].far.attributes.position.count / 3,
+          },
+        ]),
+      ),
     setActive(on) {
       active = on;
       group.visible = on;
