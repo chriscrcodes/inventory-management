@@ -55,6 +55,8 @@ class _Builder:
         node.setdefault("skus", [])
         node.setdefault("categories", [])
         node.setdefault("caps", None)
+        node.setdefault("city", None)
+        node.setdefault("city_name", None)
         node["path"] = (parent["path"] if parent else []) + [node["name"]]
         node["path_ids"] = (parent["path_ids"] if parent else []) + [node["id"]]
         node["site_id"] = node["id"] if node["level"] == "site" else (parent["site_id"] if parent else None)
@@ -76,6 +78,7 @@ def _warehouse_nodes(b: _Builder, enterprise_id: str, site: dict, inventory: Lis
     b.add({
         "id": sid, "level": "site", "name": site["name"], "parent": enterprise_id, "kind": "warehouse",
         "geo": {"lat": site["lat"], "lng": site["lng"]}, "caps": site["caps"],
+        "city": site["city"], "city_name": site["city_name"],
         "categories": list(site["categories"]), "tags": ["warehouse", "distribution"],
     })
     layout = build_layout(site, inventory)
@@ -141,6 +144,7 @@ def _factory_nodes(b: _Builder, enterprise_id: str, factory: enterprise.FactoryD
     b.add({
         "id": fid, "level": "site", "name": factory.name, "parent": enterprise_id, "kind": "factory", "demo": True,
         "geo": {"lat": factory.lat, "lng": factory.lng}, "caps": factory.caps.model_dump(),
+        "city": factory.city, "city_name": factory.city_name,
         "categories": list(factory.categories), "tags": ["factory", "plant", "manufacturing", factory.country.lower()],
     })
     plan = build_factory_layout(factory)

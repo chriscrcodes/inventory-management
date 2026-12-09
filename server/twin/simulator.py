@@ -33,6 +33,9 @@ LANE_INSET = 3.5  # cross lane runs this far inside the dock wall
 SPEED = {"forklift": 2.5, "agv": 1.6}  # metres per second
 FORKLIFTS, AGVS = 3, 2
 MAX_PICK_LINES = 3
+# Seconds a truck takes to drive in / out of its dock (the client slides 24 m over the same time:
+# ~3 m/s on average, was 4 s = ~6 m/s)
+TRUCK_SLIDE_SECONDS = 8.0
 RING_SIZE = 400  # shared by warehouse, shipment and (later) factory events
 
 
@@ -54,7 +57,7 @@ class _Truck:
     def __init__(self, tid: str, dock_id: str, kind: str):
         self.id, self.dock_id, self.kind = tid, dock_id, kind
         self.phase = "arriving"
-        self.timer = 4.0
+        self.timer = TRUCK_SLIDE_SECONDS
         self.order_number: Optional[str] = None
         self.label: Optional[str] = None
         self.pending: List[str] = []  # rack ids still to be picked (outbound)
@@ -138,6 +141,18 @@ class TwinSimulator:
         self._last_order = None  # the last order launched, to notice the list being cleared and refilled
         self._category = {i["sku"]: i["category"] for i in inventory}
         self._factories = [m for m in self.meta.values() if m["kind"] == "factory"]
+        # Restocking origins hash over this pool only, never over every factory: the pool is the
+        # original plants (restock_origin in enterprise.json), so adding demo plants to the file
+        # leaves each supplier's origin (and so every seeded run) exactly as it was.
+        defs = {d.id: d for d in ent.load_enterprise().factories}
+        self._restock_pool = [m for m in self._factories if defs[m["id"]].restock_origin]
+        # A city's caps are shared by its buildings (one quay / apron per campus): a plant with no
+        # port of its own ships by sea through the port of a sibling in its city
+        self._city_caps: Dict[str, dict] = {}
+        for m in self._factories:
+            caps = self._city_caps.setdefault(m["city"], {"port": False, "airfield": False})
+            for k in caps:
+                caps[k] = caps[k] or m["caps"][k]
         self.factory_sims: Dict[str, _Factory] = {}
         if enterprise:
             for n, definition in enumerate(ent.load_enterprise().factories):
@@ -398,7 +413,7 @@ class TwinSimulator:
                 finished = (not truck.pending) if truck.kind == "outbound" else (truck.job is None)
                 working = any(v.job and v.job.get("truck") == truck.id for v in site.vehicles)
                 if finished and not working:
-                    truck.phase, truck.timer = "departing", 4.0
+                    truck.phase, truck.timer = "departing", TRUCK_SLIDE_SECONDS
                     if truck.kind == "outbound":
                         self._emit(out, site, "order.shipped", "info", {"order": truck.order_number, "customer": truck.label})
                     self._emit(out, site, "truck.departed", "info", {"dock": truck.dock_id, "order": truck.order_number})
@@ -433,7 +448,7 @@ class TwinSimulator:
         ):
             self._order_cursor = 0
         launched = 0
-        while self._order_cursor < len(orders) and launched < 4 and self._factories:
+        while self._order_cursor < len(orders) and launched < 4 and self._restock_pool:
             order = orders[self._order_cursor]
             index = self._order_cursor
             self._order_cursor += 1
@@ -463,7 +478,7 @@ class TwinSimulator:
                     ranked = sorted(SITES, key=lambda m: (-counts[m["name"]], m["id"]))
                     top = [m for m in ranked if counts[m["name"]] == counts[ranked[0]["name"]]]
                     dest = top[index % len(top)]["id"]  # ties rotate with the order number
-                origin = self._factories[zlib.crc32(supplier.encode()) % len(self._factories)]
+                origin = self._restock_pool[zlib.crc32(supplier.encode()) % len(self._restock_pool)]
                 self._request(origin, self.meta[dest], urgency, days, "restocking", {
                     "skus": [{"sku": l["sku"], "name": l["name"]} for l in lines][:3],
                     "units": sum(l["quantity"] for l in lines), "order_id": order["id"], "supplier": supplier,
@@ -488,7 +503,12 @@ class TwinSimulator:
             "category": category, "skus": skus, "units": factory_sim.PALLET_LOTS * lot, "pallets": 1, "label": category})
 
     def _request(self, src: dict, dst: dict, urgency: str, days: Optional[float], source: str, cargo: dict) -> None:
-        mode = shp.pick_mode(src, dst, urgency)
+        # The mode is chosen with the caps of the whole city campus (see _city_caps); the shipment
+        # still leaves from `src` itself, and only a site with its own pad loads at one.
+        # Intra-city legs are not special-cased: no factory shares a city with a warehouse, and
+        # a zero-length leg would still be a valid truck trip (duration clamps to MIN_DURATION).
+        city_caps = self._city_caps.get(src.get("city"))
+        mode = shp.pick_mode({**src, "caps": city_caps} if city_caps else src, dst, urgency)
         route = shp.route_for(src, dst, mode)
         real_days = days if days is not None else shp.natural_days(mode, src, dst, route)
         self.book.request({

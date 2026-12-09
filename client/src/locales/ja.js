@@ -493,15 +493,67 @@ export default {
 
   // デジタルツイン
   twin: {
-    title: "デジタルツイン",
     subtitle: "グローバル倉庫ネットワーク",
     breadcrumbRoot: "地球",
     breadcrumbLabel: "ロケーションパス",
     canvasLabel:
       "倉庫ネットワークとデモ工場を示すインタラクティブな3D地球儀。ドラッグで回転、スクロールでズームできます。",
-    kpiTitle: "ネットワーク概要",
+    kpiTitle: "主要指標",
+    toolbar: { label: "デジタルツインのツールバー" },
+    panels: {
+      stage: "ステージ",
+      stageHint: "ステージ: 階層 (S)",
+      properties: "プロパティ",
+      feed: "フィード",
+      shipments: "貨物",
+      legend: "凡例",
+      kpis: "主要指標",
+      menu: "パネル",
+      more: "その他の操作",
+      closeStage: "ステージを閉じる",
+      closeProps: "プロパティを閉じる",
+    },
+    properties: {
+      empty: "何も選択されていません",
+      hint: "シーン内のオブジェクトをクリックするか、ステージ (S) から選択してください。/ キーで検索できます。",
+    },
+    immersive: {
+      enter: "フルビュー (F)",
+      exit: "フルビューを終了 (F)",
+    },
+    shortcuts: {
+      open: "キーボードショートカット (?)",
+      title: "キーボードショートカット",
+      close: "閉じる",
+      or: "または",
+      immersive: "フルビューの切り替え",
+      search: "検索を開く",
+      pause: "ライブ表示の一時停止と再開",
+      stage: "ステージの表示と非表示",
+      properties: "プロパティの表示と非表示",
+      legend: "凡例の表示と非表示",
+      view: "2D・3Dビューの切り替え",
+      help: "この一覧を表示",
+      escape: "最前面のパネルを閉じ、続けてシーンを一段階戻る",
+      enter: "選択中の建物に入る",
+      doubleClick: "建物に入る",
+      doubleClickKey: "ダブルクリック",
+    },
+    bar: {
+      simTime: "シミュレーション時刻",
+      filterInfo: "フィルターについて",
+    },
+    quality: {
+      label: "画質",
+      auto: "自動",
+      high: "高",
+      medium: "中",
+      low: "低",
+    },
     kpi: {
-      warehouse: "倉庫",
+      warehouses: "倉庫",
+      factories: "工場",
+      activeShipments: "進行中の貨物",
       openOrders: "未処理注文",
       inTransit: "輸送中",
       lowStock: "在庫僅少",
@@ -512,12 +564,10 @@ export default {
         linesRunning: "稼働中のライン",
         avgOee: "平均OEE",
         downCells: "停止中のセル",
-        runningCells: "稼働中のセル",
         palletsShipped: "出荷パレット数",
       },
     },
     selectSite: "{name}を選択",
-    enterSite: "{name}の倉庫に入る",
     enterWarehouse: "倉庫に入る",
     resetView: "ビューをリセット",
     switchTo2d: "2Dビューに切り替え",
@@ -525,7 +575,7 @@ export default {
     filterNote:
       "倉庫フィルターが適用されるのは倉庫のみです。工場は常に表示されます。",
     canvasLabelWarehouse:
-      "{name}倉庫フロアのインタラクティブな3Dビュー。ドラッグで視点を回転できます。キーボード操作にはラックの一覧を使用してください。",
+      "{name}倉庫フロアのインタラクティブな3Dビュー。ドラッグで視点を回転できます。キーボード操作にはステージを使用してください。",
     announce: {
       entered: "{name}の倉庫に入りました。",
       globe: "地球儀に戻りました。",
@@ -535,7 +585,6 @@ export default {
       selected: "{name}を選択しました。",
     },
     site: {
-      panelTitle: "{name}倉庫",
       localTime: "現地時間",
     },
     status: {
@@ -546,14 +595,6 @@ export default {
     tip: {
       sku: "SKU {sku}",
       qty: "在庫 {qty} / 発注点 {reorder}",
-    },
-    racks: {
-      title: "ラック（{count}）",
-      sku: "SKU",
-      name: "製品",
-      qty: "数量",
-      status: "状態",
-      open: "{sku}（{name}）の詳細を開く",
     },
     fallback: {
       title: "2D倉庫オーバービュー",
@@ -567,6 +608,7 @@ export default {
     },
     legend: {
       title: "凡例",
+      none: "この表示に該当する項目はありません",
       site: "倉庫拠点",
       factory: "工場（デモ）",
       land: "陸地",
@@ -584,6 +626,8 @@ export default {
       beacon: "設備停止（床面ビーコン）",
       berth: "岸壁（船舶）",
       apron: "駐機場（航空機）",
+      campusRunning: "建物ビーコン: 稼働中",
+      campusDown: "建物ビーコン: 設備停止",
     },
     cellState: {
       running: "稼働中",
@@ -606,7 +650,6 @@ export default {
     },
     factory: {
       enter: "工場に入る",
-      panelTitle: "{name}の工場フロア",
       loading: "工場フロアを読み込み中...",
       error: "工場フロアを読み込めませんでした。",
       quay: "岸壁",
@@ -614,10 +657,8 @@ export default {
       loadingLabel: "積込み中: {to}行き {cargo}",
       loadingLabelRestock: "積込み中: {to}行き {cargo}（発注 {order}）",
       canvasLabel:
-        "{name}工場フロアのインタラクティブな3Dビュー（デモデータ）。ドラッグで視点を回転できます。キーボード操作にはセルの一覧を使用してください。",
+        "{name}工場フロアのインタラクティブな3Dビュー（デモデータ）。ドラッグで視点を回転できます。キーボード操作にはステージを使用してください。",
       announceEntered: "{name}の工場フロア（デモデータ）に入りました。",
-      cellsTitle: "セル（{count}）",
-      cellsList: "工場フロアのセル一覧",
       cellOpen: "{name}、{cls}、{state}。詳細を表示します。",
       cellOpenShort: "{name}、{state}。詳細を表示します。",
       tipClass: "設備: {cls}",
@@ -630,7 +671,7 @@ export default {
     // アニメーションの一時停止（データの更新は続く）
     pause: {
       label: "ライブ表示を一時停止",
-      hint: "シーンの動きを止めます。データとフィードは更新され続けます。",
+      resume: "ライブ表示を再開",
       paused: "ライブ表示を一時停止しました。データは更新され続けます。",
       resumed: "ライブ表示を再開しました。",
     },
@@ -641,9 +682,9 @@ export default {
       thisNode: "このノード",
       thisNodeHint: "選択したノードとその配下のイベントのみ表示します",
       countLabel: "この表示のイベント数",
+      countText: "{count}件のイベント",
+      countOne: "1件のイベント",
       listLabel: "ライブアクティビティ（新しい順）",
-      show: "ライブフィードを表示",
-      hide: "ライブフィードを非表示",
     },
     severity: {
       info: "情報",
@@ -721,6 +762,7 @@ export default {
     // ISA-95階層（機能2）。SKUや製品名はここでは定義せず、設備クラス・エリア・
     // 都市・ライン名のみキーで翻訳する。
     level: {
+      city: "都市",
       enterprise: "企業",
       site: "拠点",
       area: "エリア",
@@ -729,6 +771,7 @@ export default {
     },
     // 隣に副題として表示するISA-95 Part 2の用語
     levelIsa: {
+      city: "都市",
       enterprise: "エンタープライズ",
       site: "サイト",
       area: "エリア",
@@ -739,10 +782,45 @@ export default {
       warehouse: "倉庫",
       factory: "工場",
     },
+    // 工場棟の名称（1つの都市に複数ある）
     city: {
-      sz: "深圳",
-      wro: "ヴロツワフ",
-      tij: "ティファナ",
+      sz: "深圳第1工場",
+      sz2: "深圳第2工場",
+      sz3: "深圳テストハブ",
+      wro: "ヴロツワフ第1工場",
+      wro2: "ヴロツワフ第2工場",
+      tij: "ティファナ第1工場",
+      tij2: "ティファナ第2工場",
+    },
+    // 都市キャンパス表示: 地球儀の印は都市ごとに1つ、建物は内側に表示
+    campus: {
+      cityName: {
+        sf: "サンフランシスコ",
+        lon: "ロンドン",
+        tyo: "東京",
+        sz: "深圳",
+        wro: "ヴロツワフ",
+        tij: "ティファナ",
+      },
+      canvasLabel:
+        "{name}のキャンパスのインタラクティブ3D表示。建物をクリックで選択、Enterキーまたはダブルクリックで内部に入ります。キーボード操作にはステージを使います。",
+      announceOpened: "{name}のキャンパスを表示しました: {count}。",
+      announceSelected: "{name}を選択しました。Enterキーで内部に入ります。",
+      oneBuilding: "1棟",
+      buildings: "{n}棟",
+      buildingList: "建物",
+      down: "停止{n}件",
+      allRunning: "すべて稼働中",
+      enterHint: "Enterキーまたは建物のダブルクリックで入ります",
+      back: "キャンパスに戻る",
+      kpi: {
+        title: "キャンパス",
+        buildings: "建物",
+        linesRunning: "稼働中のライン",
+        downCells: "停止中のセル",
+      },
+      card: "{name}、{count}。キャンパスを開く。",
+      selectBuilding: "{name}、{kind}。選択。",
     },
     area: {
       receiving: "入荷",
@@ -811,7 +889,6 @@ export default {
       maintenance_bench: "保全作業台",
     },
     demo: {
-      chip: "デモ",
       label: "デモデータ",
       notice:
         "これらの工場は説明用に作成した架空のものです。実在の施設ではなく、企業名も架空です。",
@@ -821,12 +898,12 @@ export default {
       categories: "カテゴリ",
       lines: "ライン",
       cells: "セル",
-      show: "{name}を表示",
     },
     search: {
       label: "ロケーション、設備、SKUを検索",
       placeholder: "拠点・ライン・設備・SKUで検索",
-      shortcut: "/ キーで検索",
+      trigger: "検索 (/ または Ctrl+K)",
+      hint: "ロケーション、設備、SKU、貨物を検索できます",
       noResults: "該当なし",
       results: "{count}件の結果",
       resultsOne: "1件の結果",
@@ -842,7 +919,7 @@ export default {
       listLabel: "進行中の貨物の一覧",
       empty: "現在、進行中の貨物はありません。",
       recent: "最近の到着",
-      demoClockNote: "デモ時計: 1日 = 6秒",
+      demoClockNote: "デモ時計: 1日 = 15秒",
       mode: { plane: "航空機", ship: "船舶", truck: "トラック" },
       source: {
         production: "生産",
@@ -871,7 +948,6 @@ export default {
       units: "数量",
       pallets: "パレット数",
       order: "注文",
-      tipUnits: "{units}個",
       rowLabel: "{mode} {id}を地球儀で表示、{route}、{pct}パーセント、{eta}",
       cardLabel: "貨物 {id}",
       close: "貨物の選択を解除",
@@ -887,11 +963,7 @@ export default {
       },
     },
     tree: {
-      toggleShow: "階層",
-      toggleHide: "階層を閉じる",
-      title: "階層",
       label: "企業の階層",
-      close: "階層を閉じる",
       expand: "展開",
       collapse: "折りたたむ",
       machineDownOne: "停止中の設備1台",
@@ -901,10 +973,6 @@ export default {
       hidden: "省略された階層を表示",
     },
     inspector: {
-      title: "詳細",
-      path: "パス",
-      level: "階層",
-      contains: "含まれる要素",
       areas: "エリア",
       lines: "ライン",
       cells: "セル",
@@ -913,15 +981,12 @@ export default {
       port: "港湾",
       airfield: "空港",
       categories: "カテゴリ",
-      kpis: "ライブKPI",
-      noKpis: "このノードのライブデータはまだありません。",
       skuTable: "この場所のSKU",
       sku: "SKU",
       product: "製品",
       qty: "数量",
       status: "状態",
       openDetails: "{sku}（{name}）の詳細を開く",
-      empty: "ロケーションを選択すると詳細が表示されます。",
       oee: "OEE",
       oeeFull: "総合設備効率",
       availability: "時間稼働率",
@@ -936,7 +1001,6 @@ export default {
       reason: "理由",
       equipment: "設備",
       cellsByState: "状態別のセル数",
-      factoryKpis: "工場KPI",
     },
     hierarchyError:
       "ロケーション階層を読み込めませんでした。検索とツリーは利用できません。",

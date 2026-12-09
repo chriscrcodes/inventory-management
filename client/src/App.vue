@@ -360,23 +360,22 @@ export default {
 
 /*
  * Digital Twin factory cell states (colour here + a text label everywhere:
- * never colour alone). Both the DOM chips and the 3D lamps read these.
- * Mission needs its own "starved" blue: its --link green sits next to the
- * running teal.
+ * never colour alone). Single source: the DOM chips, the legend AND the 3D
+ * lamps (themeBridge reads these variables) use them. They are the same in
+ * the three themes on purpose: the 3D viewport is theme independent, so a
+ * lamp looks the same everywhere. Desaturated mid-tones keep >= 3:1 as
+ * indicators on every panel surface; chip text mixes them toward --text
+ * (see TwinInspector / TwinFallback) to stay >= 4.5:1.
  */
 :root,
 [data-theme="dark"],
 [data-theme="mission"] {
-  --state-running: var(--success-text);
-  --state-idle: var(--muted);
-  --state-starved: var(--link);
-  --state-blocked: var(--warning-text);
-  --state-down: var(--danger-text);
-  --state-changeover: var(--text);
-}
-
-[data-theme="mission"] {
-  --state-starved: #5ab4ff;
+  --state-running: #4f9a3a;
+  --state-idle: #7a8590;
+  --state-starved: #4a7fb5;
+  --state-blocked: #c08023;
+  --state-down: #c0463f;
+  --state-changeover: #7463a0;
 }
 
 /* Native form controls in app views: inherit theme instead of browser default white */
@@ -858,6 +857,23 @@ tbody tr:hover {
 [data-theme="mission"] input[type="checkbox"] {
   accent-color: var(--primary);
 }
+/*
+ * Digital Twin full view: DigitalTwin.vue adds `twin-immersive` to <body> while
+ * it is mounted and in immersive mode (and removes it when leaving), so none of
+ * this applies to other routes. The app header and the filter bar are hidden
+ * (also the two-row phone header) and the page padding goes, so the twin can use
+ * the whole window. A chip in the twin brings them back.
+ */
+body.twin-immersive .top-nav,
+body.twin-immersive .filters-bar {
+  display: none;
+}
+
+body.twin-immersive .main-content {
+  max-width: none;
+  padding: 0;
+}
+
 /* Narrow screens (phones, small tablets). The header (logo, 8 tabs, language,
    theme, profile) is ~1100px of content, which made every page scroll
    sideways. Below 900px it becomes two rows: logo + controls, then the tabs as

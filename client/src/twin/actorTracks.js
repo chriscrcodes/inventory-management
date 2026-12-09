@@ -41,7 +41,7 @@ export function createActorTracks() {
           kind: kinds?.[id] || kindOfId(id),
           samples: [],
           lastSeen: now,
-          pose: { x, z, h, moving: false },
+          pose: { x, z, h, moving: false, speed: 0 },
         };
         tracks.set(id, a);
       }
@@ -78,13 +78,15 @@ export function createActorTracks() {
       p.z = near.z;
       p.h = near.h;
       p.moving = false;
+      p.speed = 0;
     } else {
       p.x = from.x + (to.x - from.x) * k;
       p.z = from.z + (to.z - from.z) * k;
       // Shortest-angle lerp so a +3.1 -> -3.1 turn does not spin the long way
       p.h = from.h + wrapAngle(to.h - from.h) * k;
       const dtS = Math.max(0.001, (to.t - from.t) / 1000);
-      p.moving = from !== to && dist / dtS > MOVING_SPEED;
+      p.speed = from !== to ? dist / dtS : 0; // m/s, drives the walk cycle
+      p.moving = p.speed > MOVING_SPEED;
     }
     return p;
   }

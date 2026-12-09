@@ -161,9 +161,9 @@ class TestFactorySnapshot:
         assert [s["kind"] for s in data["sites"]] == ["warehouse"] * 3
         assert all(s["layout"]["kind"] == "warehouse" and s["factory"] is None for s in data["sites"])
 
-    def test_enterprise_snapshot_has_all_six(self, client):
+    def test_enterprise_snapshot_has_every_site(self, client):
         data = client.get("/api/twin/snapshot?site=enterprise").json()
-        assert [s["kind"] for s in data["sites"]] == ["warehouse"] * 3 + ["factory"] * 3
+        assert [s["kind"] for s in data["sites"]] == ["warehouse"] * 3 + ["factory"] * 7
         assert TwinSnapshot(**data)
 
     def test_unknown_site_is_still_404(self, client):

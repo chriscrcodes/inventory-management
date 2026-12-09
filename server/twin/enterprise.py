@@ -1,4 +1,4 @@
-"""The demo enterprise: three invented factories that feed the real warehouses.
+"""The demo enterprise: invented factories (seven, in four cities) that feed the real warehouses.
 
 DEMO DATA. The factories, their cities and their equipment are invented for illustration
 (see `_demo_notice` in data/enterprise.json). They are loaded and validated here once;
@@ -113,6 +113,22 @@ class FactoryDef(BaseModel):
     truck_group: str
     categories: List[str]
     areas: List[AreaDef]
+    # A city groups the sites (buildings of one campus) that stand together on the globe.
+    # Both default to the factory itself, so the original single-factory cities need no entry.
+    city: Optional[str] = None
+    city_name: Optional[str] = None
+    # Whether this plant can be the origin of a restocking shipment. `_launch_restocking` hashes the
+    # supplier over the plants that have it set, so appending demo plants (set to false) never moves the
+    # origins that existing runs already had. A plant without it still ships its own pallets.
+    restock_origin: bool = True
+
+    @model_validator(mode="after")
+    def default_city(self):
+        if self.city is None:
+            self.city = self.id
+        if self.city_name is None:
+            self.city_name = self.name
+        return self
 
 
 class EnterpriseDoc(BaseModel):
@@ -129,6 +145,11 @@ class EnterpriseDoc(BaseModel):
         ids = [f.id for f in self.factories]
         if len(ids) != len(set(ids)):
             raise ValueError("duplicate factory ids")
+        names: Dict[str, str] = {}
+        for f in self.factories:
+            # Two buildings of one city must agree on its name (the client labels the city once)
+            if names.setdefault(f.city, f.city_name) != f.city_name:
+                raise ValueError(f"city {f.city} has two names")
         return self
 
 
@@ -151,6 +172,7 @@ def factory_sites() -> List[dict]:
             "id": f.id, "name": f.name, "lat": f.lat, "lng": f.lng, "tz": f.tz,
             "kind": "factory", "demo": True, "country": f.country,
             "caps": f.caps.model_dump(), "truck_group": f.truck_group, "categories": list(f.categories),
+            "city": f.city, "city_name": f.city_name,
         }
         for f in load_enterprise().factories
     ]

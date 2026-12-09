@@ -78,7 +78,7 @@ class TestRoutes:
         km = shp.polyline_km([tuple(p) for p in sea])
         assert 15000 < km < 25000  # the Suez route is far longer than the great circle (~9,600 km)
 
-    @pytest.mark.parametrize("days, expected", [(0.5, 20.0), (3, 20.0), (10, 60.0), (28, 150.0), (400, 150.0)])
+    @pytest.mark.parametrize("days, expected", [(0.5, 75.0), (3, 75.0), (10, 150.0), (20, 300.0), (28, 420.0), (400, 480.0)])
     def test_duration_is_compressed_and_clamped(self, days, expected):
         assert shp.duration_for(days) == expected
 
@@ -168,7 +168,9 @@ class TestPads:
         first = book.start_queued(0.0)
         assert len(first) == 1 and len(book.queue) == 1  # the berth is busy
         book.advance(shp.LOAD_SECONDS)  # the first leaves
-        second = book.start_queued(shp.LOAD_SECONDS)
+        # ... but it is still sliding out of the berth: the pad stays reserved until it has cleared
+        assert book.start_queued(shp.LOAD_SECONDS) == []
+        second = book.start_queued(shp.LOAD_SECONDS + shp.PAD_CLEAR_SECONDS["ship"])
         assert len(second) == 1 and second[0]["status"] == "loading" and not book.queue
 
     def test_ship_and_plane_pads_are_independent(self):
@@ -210,7 +212,7 @@ class TestSimulatedShipments:
     def test_production_goes_from_a_factory_to_a_warehouse(self, run):
         _, events = run
         warehouses = {"sf", "lon", "tyo"}
-        factories = {"sz", "wro", "tij"}
+        factories = {"sz", "wro", "tij", "sz2", "sz3", "wro2", "tij2"}
         for e in events:
             if e["type"] == "shipment.departed":
                 assert e["params"]["from"] in factories and e["params"]["to"] in warehouses
@@ -333,8 +335,14 @@ class TestRestockingLink:
         hub.tick(8)
         mock_data.submitted_orders.clear()  # cleared and refilled between two ticks
         _two_supplier_order(client)
-        hub.tick(80)  # about 20 s: enough for a second ship to wait its turn at a busy berth
-        restock = [s for s in hub.sim.book.active + list(hub.sim.book.recent) if s["source"] == "restocking"]
+        hub.tick(80)
+        # A berth is reserved for ~100 s per ship now, so the later shipments may still be queued: count
+        # the requests that were launched (active, arrived or waiting for their pad), not only the started
+        restock = [
+            s
+            for s in hub.sim.book.active + list(hub.sim.book.recent) + list(hub.sim.book.queue)
+            if s["source"] == "restocking"
+        ]
         assert len(restock) == 4
 
     def test_departure_event_carries_the_restock_order_id(self, client):

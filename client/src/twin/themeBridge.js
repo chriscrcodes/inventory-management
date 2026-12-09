@@ -1,4 +1,11 @@
 import { Color } from "three";
+import { STATE_HEX } from "./studioPalette.js";
+
+// Since the studio render (renderPipeline.js) the 3D viewport no longer
+// follows the app theme: scenes use studioPalette constants. This bridge now
+// serves only (1) the DOM chrome colours (labels, panels) and (2) the six
+// `--state-*` cell-state colours, whose single source is the CSS variables in
+// App.vue, shared with the DOM chips and the legend.
 
 // CSS variable -> palette key. Status colours use the *-text variants because
 // they stay legible on every theme background.
@@ -23,6 +30,8 @@ const VARS = {
   stChangeover: "--state-changeover",
 };
 
+const hex = (k) => `#${STATE_HEX[k].toString(16).padStart(6, "0")}`;
+
 // Used only when a variable is missing or unparsable (e.g. very early load)
 const FALLBACK = {
   light: {
@@ -36,12 +45,12 @@ const FALLBACK = {
     success: "#059669",
     warning: "#ea580c",
     danger: "#dc2626",
-    stRunning: "#059669",
-    stIdle: "#64748b",
-    stStarved: "#2563eb",
-    stBlocked: "#ea580c",
-    stDown: "#dc2626",
-    stChangeover: "#0f172a",
+    stRunning: hex("running"),
+    stIdle: hex("idle"),
+    stStarved: hex("starved"),
+    stBlocked: hex("blocked"),
+    stDown: hex("down"),
+    stChangeover: hex("changeover"),
   },
   dark: {
     bg: "#0b1220",
@@ -54,12 +63,12 @@ const FALLBACK = {
     success: "#34d399",
     warning: "#fbbf24",
     danger: "#f87171",
-    stRunning: "#34d399",
-    stIdle: "#a3b1c6",
-    stStarved: "#7db3fb",
-    stBlocked: "#fbbf24",
-    stDown: "#f87171",
-    stChangeover: "#f1f5f9",
+    stRunning: hex("running"),
+    stIdle: hex("idle"),
+    stStarved: hex("starved"),
+    stBlocked: hex("blocked"),
+    stDown: hex("down"),
+    stChangeover: hex("changeover"),
   },
   mission: {
     bg: "#040905",
@@ -72,12 +81,12 @@ const FALLBACK = {
     success: "#39ff88",
     warning: "#ffb020",
     danger: "#ff5c5c",
-    stRunning: "#2de2c4",
-    stIdle: "#7fc095",
-    stStarved: "#5ab4ff",
-    stBlocked: "#ffb62e",
-    stDown: "#ff6b6b",
-    stChangeover: "#d9ffe8",
+    stRunning: hex("running"),
+    stIdle: hex("idle"),
+    stStarved: hex("starved"),
+    stBlocked: hex("blocked"),
+    stDown: hex("down"),
+    stChangeover: hex("changeover"),
   },
 };
 

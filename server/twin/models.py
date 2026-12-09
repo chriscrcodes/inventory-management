@@ -21,6 +21,9 @@ class SiteMeta(BaseModel):
     caps: SiteCaps = Field(default_factory=SiteCaps)
     truck_group: Optional[str] = None
     categories: List[str] = Field(default_factory=list)
+    # The campus the site belongs to (a city groups sites; a lone site is its own city)
+    city: Optional[str] = None
+    city_name: Optional[str] = None
 
 
 class RackState(BaseModel):
@@ -294,6 +297,8 @@ class HierarchyNode(BaseModel):
     skus: List[NodeSku] = Field(default_factory=list)
     categories: List[str] = Field(default_factory=list)
     caps: Optional[SiteCaps] = None
+    city: Optional[str] = None  # site nodes only
+    city_name: Optional[str] = None
     kpi: NodeKpi
 
 
@@ -301,6 +306,16 @@ class HierarchyEnterprise(BaseModel):
     id: str
     name: str
     demo: bool = True
+
+
+class CityMeta(BaseModel):
+    id: str
+    name: str
+    lat: float
+    lng: float
+    kind_counts: Dict[str, int]
+    caps: SiteCaps  # OR of the buildings' caps
+    site_ids: List[str]
 
 
 class Hierarchy(BaseModel):

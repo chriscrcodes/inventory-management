@@ -1,16 +1,12 @@
 import {
-  AmbientLight,
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
-  CapsuleGeometry,
   Color,
   CylinderGeometry,
-  DirectionalLight,
   DynamicDrawUsage,
   Float32BufferAttribute,
   Group,
-  HemisphereLight,
   InstancedMesh,
   LineBasicMaterial,
   LineDashedMaterial,
@@ -18,15 +14,40 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
   RingGeometry,
-  SphereGeometry,
   Vector3,
 } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createActorTracks } from "./actorTracks.js";
+import { createDockFleet } from "./dockFleet.js";
+import {
+  ARM,
+  TOWER,
+  TOWER_LENS_HEX,
+  buildArmParts,
+  buildCarton,
+  buildConveyor,
+  buildMachine,
+  placed,
+  towerLensPos,
+} from "./factoryModels.js";
 import { createPadProps } from "./padProps.js";
+import {
+  buildPrototypes,
+  createFootprintDecals,
+  createStudioMaterials,
+  createTextureSet,
+} from "./protoKit.js";
+import { BEACON_GAIN, LAMP_GAIN, STUDIO } from "./studioPalette.js";
+import { buildAgv, buildDock } from "./warehouseModels.js";
+import {
+  MODE,
+  buildWorkerGeometry,
+  createWorkerRig,
+  idleMode,
+} from "./workerModel.js";
 
 // Cell state codes (wire format of `factory_sim`)
 const RUNNING = 0;
@@ -52,13 +73,23 @@ const STATE_NAMES = [
 
 const WALL_H = 1.2;
 const WALL_T = 0.3;
-const DOCK = { x: 3.2, y: 2.6, z: 1.6 };
+const DOCK = { x: 3.2, y: 3.4, z: 1.6 };
+const TRUCK_GAP = 0.9; // trailer rear to dock centre (as the warehouse)
+const LANE_OFFSET = 17; // yard lane centre beyond the docked trailer's rear
+const LANE_GAP = 4.5; // eastbound lane beyond the westbound one
+const LANE_MARGIN = 14; // the lanes run this far past the side walls
+const DOCK_OPENING = 3; // gap cut into the south wall at each dock (m)
+const INBOUND_PERIOD = 110; // s between inbound trucks (a regular delivery)
+const INBOUND_PALLETS = 3;
 const GRID_STEP = 4; // m
 const YARD_MARGIN = 3;
-// How far a machine body is pulled toward its state colour, per state code:
-// running stays close to its neutral tone, a down machine is clearly reddened
-const BODY_TINT = [0.1, 0.22, 0.28, 0.32, 0.55, 0.28];
-const HOVER_LIGHTEN = 0.4;
+const UNLIT_LENS = 0.22; // brightness of a lens that is not lit (x its own hue)
+// States that raise a coloured base plate around the machine (the body itself
+// is never tinted): blocked, starved, down, changeover. Running and idle are
+// shown by the lamp alone.
+const PLATE_STATES = new Set([2, 3, 4, 5]);
+const PLATE_MARGIN = 0.7; // m the plate extends beyond the machine on each axis
+const BLOB_HZ = 10; // blob shadows follow the actors at this rate (Low tier)
 const MAX_WORKERS = 24;
 const MAX_ARMS = 16;
 const MAX_ITEMS = 96; // conveyor items drawn at once (one instanced mesh)
@@ -76,9 +107,10 @@ const FLASH_MS = 600;
 const BLINK_MS = 1400;
 const BEACON_PULSE_MS = 1300;
 const BEACON_Y = 0.13;
-// Walking bob (people only): height in metres and steps per second
-const BOB_H = 0.045;
-const BOB_HZ = 1.7;
+// Walk cycle: one full cycle (two steps) covers this many metres, so the legs
+// keep pace with the interpolated ground speed
+const STRIDE_M = 1.4;
+const shadeHex = (hex, k) => new Color(hex).multiplyScalar(k).getHex();
 // Ideal cycle time per lot (s) of each equipment class: the same values as the
 // server's enterprise CLASSES. Arms cycle at this pace and conveyors spawn an
 // item per upstream cycle.
@@ -117,50 +149,49 @@ const CYCLE_TIME = {
 const DEFAULT_CT = 6;
 const cycleOf = (cls) => CYCLE_TIME[cls] || DEFAULT_CT;
 
-// Machine footprint is 4 x 3 m (the layout rect); each class scales it and
-// has its own height so ovens, printers and test stations read differently.
-// [height m, x fraction, z fraction]. Static cells are low furniture.
+// Machine footprint is 4 x 3 m (the layout rect); each class scales it.
+// [body height m, x fraction, z fraction]. The height is where the body's top
+// is at the front-left corner (the andon tower stands there; labels, arms and
+// the focus outline use it): chimneys, gantries and magazines may stand taller,
+// the models in factoryModels.js are built to exactly these numbers.
 const CLASS_SHAPE = {
-  board_loader: [1.4, 0.8, 0.8],
-  stencil_printer: [1.8, 0.85, 0.85],
-  spi: [1.5, 0.8, 0.8],
-  pick_and_place: [1.9, 0.95, 0.9],
-  reflow_oven: [1.6, 1.0, 0.85],
-  aoi: [1.7, 0.8, 0.8],
-  dispenser: [1.4, 0.75, 0.75],
+  board_loader: [0.87, 0.8, 0.8],
+  stencil_printer: [1.7, 0.85, 0.85],
+  spi: [0.92, 0.8, 0.8],
+  pick_and_place: [0.93, 0.95, 0.9],
+  reflow_oven: [1.3, 1.0, 0.85],
+  aoi: [0.93, 0.8, 0.8],
+  dispenser: [1.45, 0.75, 0.75],
   die_attach_robot: [1.0, 0.9, 0.9],
-  calibration_station: [1.6, 0.8, 0.8],
+  calibration_station: [1.55, 0.8, 0.8],
   functional_test: [2.0, 0.8, 0.8],
   laser_marker: [1.8, 0.75, 0.75],
-  firmware_flash: [1.3, 0.7, 0.8],
-  conformal_coating: [2.1, 0.95, 0.85],
+  firmware_flash: [0.82, 0.7, 0.8],
+  conformal_coating: [1.7, 0.95, 0.85],
   assembly_robot: [1.0, 0.9, 0.9],
-  final_labeler: [1.5, 0.7, 0.7],
-  coil_winder: [1.7, 0.8, 0.8],
-  component_insertion: [1.9, 0.9, 0.85],
-  wave_solder: [1.5, 1.0, 0.8],
+  final_labeler: [0.92, 0.7, 0.7],
+  coil_winder: [0.87, 0.8, 0.8],
+  component_insertion: [1.02, 0.9, 0.85],
+  wave_solder: [1.3, 1.0, 0.8],
   burn_in_chamber: [2.6, 0.9, 0.9],
-  hipot_test: [1.6, 0.7, 0.7],
-  bar_feeder: [1.3, 1.0, 0.5],
-  cnc_lathe: [2.2, 0.9, 0.85],
-  cnc_mill: [2.4, 0.85, 0.9],
-  deburr_station: [1.4, 0.7, 0.7],
-  cmm_inspection: [2.0, 0.8, 0.85],
+  hipot_test: [1.55, 0.7, 0.7],
+  bar_feeder: [1.0, 1.0, 0.5],
+  cnc_lathe: [2.0, 0.9, 0.85],
+  cnc_mill: [1.9, 0.85, 0.9],
+  deburr_station: [0.87, 0.7, 0.7],
+  cmm_inspection: [0.94, 0.8, 0.85],
   magnet_insertion_robot: [1.0, 0.9, 0.9],
   eol_test: [2.1, 0.8, 0.8],
   case_packer: [2.0, 0.9, 0.85],
-  palletizer: [2.6, 0.9, 0.9],
-  dock_staging: [0.5, 1.0, 1.0],
-  reel_rack: [1.0, 0.8, 0.5],
-  agv_charger: [0.5, 0.35, 0.35],
-  maintenance_bench: [0.9, 0.8, 0.5],
+  palletizer: [1.2, 0.9, 0.9],
+  dock_staging: [0.9, 1.0, 1.0],
+  reel_rack: [1.6, 0.8, 0.5],
+  agv_charger: [1.1, 0.35, 0.35],
+  maintenance_bench: [2.0, 0.8, 0.5],
 };
 const DEFAULT_SHAPE = [1.6, 0.8, 0.8];
 const shapeOf = (cls) => CLASS_SHAPE[cls] || DEFAULT_SHAPE;
 
-// Robot arm (3 boxes + a base disc): lengths in metres. Geometry points along
-// +Y from its pivot, so a pose is just two rotations about X.
-const ARM = { base: 0.5, l1: 1.5, l2: 1.2, w1: 0.3, w2: 0.24 };
 const REST_TILT = 0.45; // shoulder, rad
 const REST_BEND = -1.0; // elbow, rad
 
@@ -179,11 +210,15 @@ const CELL_FOCUS_SIZE = 15;
 const LOD = {
   area: { dmin: 70 },
   line: { dmin: 10, dmax: 80 },
-  cell: { dmin: 0, dmax: 75 },
+  // Only the hovered / selected cell is labelled, so it can show from far away
+  cell: { dmin: 0, dmax: 140 },
   pad: { dmin: 0, dmax: 140 },
 };
 
 const WHITE = new Color(1, 1, 1);
+const DARK = new Color(0x20242b);
+const C_STEEL = new Color(STUDIO.steel);
+const C_FLOOR = new Color(STUDIO.floor);
 
 // Stable 0..1 value from an id (arm phase offsets, class shading)
 const hash01 = (s) => {
@@ -251,10 +286,13 @@ export function armPose(clock, state, hash, ct = DEFAULT_CT, out = {}) {
 }
 
 // Builds the 3D factory floor for one site from its snapshot (layout + the
-// live `factory` block). Primitives only. ~18 draw calls (+2 for the focus
-// outline): floor, grid, walls, plates, pads, docks, machines, lamps,
-// conveyors, conveyor items, 3 arm meshes, worker bodies, worker heads, AGVs,
-// down-machine beacons, technician links.
+// live `factory` block). Detailed procedural models (factoryModels.js and the
+// warehouse set), ~35 scene meshes: floor, grid, walls, plates, pads and pad
+// props, ONE merged static mesh (machines, conveyors, dock houses, parked
+// trailers), state plates, andon lenses, 6 robot-arm joints, conveyor items,
+// 3 worker roles, AGVs, down-machine beacons, technician links (+ the focus
+// outline and hover volume while shown). Cells are picked through an invisible
+// proxy box per cell.
 //
 // Live data goes through two methods: applyBlock(block) (a snapshot `factory`
 // block: cell states + the initial people) and applyState(frame, now) (a
@@ -275,14 +313,15 @@ export function createFactoryScene({ site, bridge }) {
   const apron = layout.apron || null;
   const floorW = layout.width || 64;
   const floorD = layout.depth || 44;
+  // Docks on the south wall (the floor is cut open there, trucks reverse in)
+  const southDocks = docks.filter((d) => d.z > floorD / 2);
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const group = new Group();
-  const ambient = new AmbientLight(0xffffff, 1.1);
-  const sun = new DirectionalLight(0xffffff, 2.2);
-  sun.position.set(18, 40, 14);
-  const hemi = new HemisphereLight(0xffffff, 0x8899aa, 0.7);
-  group.add(ambient, sun, hemi);
+  // Lights, background and the shadow map belong to the render pipeline; this
+  // scene flags its casters / receivers and owns its materials and textures
+  const mats = createStudioMaterials();
+  const textures = createTextureSet();
 
   const m4 = new Matrix4();
   const m5 = new Matrix4();
@@ -321,8 +360,12 @@ export function createFactoryScene({ site, bridge }) {
   // ---- floor, yard, grid, walls -----------------------------------------------
   const floorGeo = track(new PlaneGeometry(floorW, floorD));
   floorGeo.rotateX(-Math.PI / 2);
-  const floorMat = track(new MeshBasicMaterial());
-  addMesh(new Mesh(floorGeo, floorMat));
+  // Matte concrete: one tile of the texture covers 6 m
+  const concrete = textures.concrete();
+  concrete.repeat.set(floorW / 6, floorD / 6);
+  const floorMat = mats.concrete({ color: STUDIO.floor, map: concrete });
+  const floorMesh = addMesh(new Mesh(floorGeo, floorMat));
+  floorMesh.receiveShadow = true;
 
   // 4 m grid lines drawn exactly over the floor (GridHelper would be square)
   const gridPos = [];
@@ -335,16 +378,46 @@ export function createFactoryScene({ site, bridge }) {
   const gridGeo = track(new BufferGeometry());
   gridGeo.setAttribute("position", new Float32BufferAttribute(gridPos, 3));
   const gridMat = track(
-    new LineBasicMaterial({ transparent: true, opacity: 0.35 }),
+    new LineBasicMaterial({
+      color: STUDIO.steel,
+      transparent: true,
+      opacity: 0.22,
+    }),
   );
   addMesh(new LineSegments(gridGeo, gridMat));
 
-  const wallMat = track(new MeshStandardMaterial({ roughness: 0.9 }));
-  const walls = addMesh(new InstancedMesh(box(), wallMat, 4));
+  const wallMat = mats.plastic({ color: STUDIO.wall, roughness: 0.85 });
+  // The south wall is cut open (DOCK_OPENING m wide) where a dock stands, so the
+  // dock shuttle can drive pallets through; the other three walls are whole.
+  const southSegs = [];
+  {
+    let x0 = -floorW / 2 - WALL_T / 2;
+    const x1 = floorW / 2 + WALL_T / 2;
+    for (const d of [...southDocks].sort((a, b) => a.x - b.x)) {
+      southSegs.push([x0, d.x - DOCK_OPENING / 2]);
+      x0 = d.x + DOCK_OPENING / 2;
+    }
+    southSegs.push([x0, x1]);
+  }
+  const walls = addMesh(
+    new InstancedMesh(box(), wallMat, 3 + southSegs.length),
+  );
+  walls.castShadow = true;
   place(walls, 0, floorW + WALL_T, WALL_H, WALL_T, 0, WALL_H / 2, -floorD / 2);
-  place(walls, 1, floorW + WALL_T, WALL_H, WALL_T, 0, WALL_H / 2, floorD / 2);
-  place(walls, 2, WALL_T, WALL_H, floorD, -floorW / 2, WALL_H / 2, 0);
-  place(walls, 3, WALL_T, WALL_H, floorD, floorW / 2, WALL_H / 2, 0);
+  place(walls, 1, WALL_T, WALL_H, floorD, -floorW / 2, WALL_H / 2, 0);
+  place(walls, 2, WALL_T, WALL_H, floorD, floorW / 2, WALL_H / 2, 0);
+  southSegs.forEach(([a, b], i) =>
+    place(
+      walls,
+      3 + i,
+      b - a,
+      WALL_H,
+      WALL_T,
+      (a + b) / 2,
+      WALL_H / 2,
+      floorD / 2,
+    ),
+  );
 
   // ---- plates: yard, area tints, line strips (one instanced mesh) ------------
   // The yard is the ground the building, docks, quay and apron stand on.
@@ -359,6 +432,14 @@ export function createFactoryScene({ site, bridge }) {
     maxZ = Math.max(maxZ, z + hz);
   };
   for (const d of docks) grow(d.x, d.z, DOCK.x / 2, DOCK.z / 2);
+  // Dock trucks arrive along two yard lanes south of the docks (see
+  // dockFleet.js): the yard grows to carry the lanes and the trailers.
+  const rearZ = (d) => d.z + TRUCK_GAP;
+  const laneZ = Math.max(0, ...southDocks.map(rearZ)) + LANE_OFFSET;
+  const exitLaneZ = laneZ + LANE_GAP;
+  const laneX = floorW / 2 + LANE_MARGIN;
+  if (southDocks.length)
+    grow(0, (laneZ + exitLaneZ) / 2, laneX, LANE_GAP / 2 + 3);
   if (berth) grow(berth.x, berth.z, berth.w / 2, berth.d / 2);
   if (apron) grow(apron.x, apron.z, apron.w / 2, apron.d / 2);
   const yard = {
@@ -367,10 +448,11 @@ export function createFactoryScene({ site, bridge }) {
     w: maxX - minX + YARD_MARGIN * 2,
     d: maxZ - minZ + YARD_MARGIN * 2,
   };
-  const plateMat = track(new MeshBasicMaterial());
+  const plateMat = mats.concrete({ color: 0xffffff });
   const plates = addMesh(
     new InstancedMesh(box(), plateMat, 1 + areas.length + lines.length),
   );
+  plates.receiveShadow = true;
   // Heights of the thin boxes: yard below the floor, areas, then line strips
   place(plates, 0, yard.w, 0.02, yard.d, yard.x, -0.03, yard.z);
   areas.forEach((a, i) =>
@@ -398,107 +480,242 @@ export function createFactoryScene({ site, bridge }) {
     berth && { id: "pad:berth", kind: "berth", rect: berth },
     apron && { id: "pad:apron", kind: "apron", rect: apron },
   ].filter(Boolean);
-  const padMat = track(new MeshBasicMaterial());
+  const padMat = mats.concrete({ color: 0xffffff });
   let padMesh = null;
   if (pads.length) {
     padMesh = addMesh(new InstancedMesh(box(), padMat, pads.length));
+    padMesh.receiveShadow = true;
     pads.forEach((p, i) =>
       place(padMesh, i, p.rect.w, 0.06, p.rect.d, p.rect.x, 0.0, p.rect.z),
     );
   }
 
   const padProps = pads.length
-    ? createPadProps({ berth, apron, bridge, reduced })
+    ? createPadProps({ berth, apron, reduced, materials: mats })
     : null;
-  if (padProps) for (const m of padProps.meshes) addMesh(m);
-
-  // ---- docks -----------------------------------------------------------------
-  const dockMat = track(new MeshStandardMaterial({ roughness: 0.7 }));
-  let dockMesh = null;
-  if (docks.length) {
-    dockMesh = addMesh(new InstancedMesh(box(), dockMat, docks.length));
-    docks.forEach((d, i) =>
-      place(dockMesh, i, DOCK.x, DOCK.y, DOCK.z, d.x, DOCK.y / 2, d.z),
-    );
+  // The pad props own their meshes (a group of 9: water, statics, ship,
+  // plane, instanced containers and lamps); the scene counts them for the
+  // stats and the draw budget, and padProps.dispose() frees them
+  if (padProps) {
+    group.add(padProps.root);
+    meshes.push(...padProps.meshes);
   }
 
-  // ---- conveyors ---------------------------------------------------------------
-  const convMat = track(new MeshStandardMaterial({ roughness: 0.8 }));
-  let convMesh = null;
-  if (conveyors.length) {
-    convMesh = addMesh(new InstancedMesh(box(), convMat, conveyors.length));
-    conveyors.forEach((c, i) =>
-      place(
-        convMesh,
-        i,
-        Math.abs(c.x1 - c.x0),
-        0.25,
-        1.0,
-        (c.x0 + c.x1) / 2,
-        0.3,
-        c.z,
-      ),
-    );
-  }
-
-  // ---- machines (ONE instanced mesh, one instance per cell) ---------------------
-  const machineMat = track(new MeshStandardMaterial({ roughness: 0.6 }));
-  const machines = addMesh(
-    new InstancedMesh(box(), machineMat, Math.max(1, cells.length)),
-  );
-  machines.count = cells.length;
+  // ---- machines, conveyors, docks, parked trailers: ONE merged static mesh ----
+  // Every cell model, conveyor, dock house and trailer is baked, in world
+  // space, into a single vertex-coloured geometry: one draw call (and one
+  // shadow caster) for all of it. Cells are picked and hovered through the
+  // invisible proxy boxes below; only what moves or changes colour (lamps,
+  // arms, items, people, plates) is drawn separately.
+  const bodyMat = mats.paint({
+    vertexColors: true,
+    roughness: 0.5,
+    metalness: 0.2,
+  });
+  const staticParts = [];
+  const sources = []; // CPU-side geometries to free once merged
+  const modelCache = new Map();
+  const pickH = []; // height of each cell's proxy box (model extent incl. tower)
   cells.forEach((c, i) => {
     const [h, fx, fz] = shapes[i];
+    const W = c.rect.w * fx;
+    const D = c.rect.d * fz;
+    const key = `${c.cls}|${W}|${D}|${h}|${c.static ? 1 : 0}`;
+    let m = modelCache.get(key);
+    if (!m) {
+      m = buildMachine(c.cls, W, D, h, !!c.static);
+      m.geometry.computeBoundingBox();
+      modelCache.set(key, m);
+      sources.push(m.geometry, ...m.extras.map((e) => e.geometry));
+    }
+    staticParts.push(placed(m.geometry, c.rect.x, 0, c.rect.z));
+    for (const e of m.extras)
+      staticParts.push(
+        placed(e.geometry, c.rect.x + e.x, e.y, c.rect.z + e.z, e.ry, e.sz),
+      );
+    pickH.push(Math.max(h, m.geometry.boundingBox.max.y));
+  });
+
+  // Conveyors span from the downstream face of one machine to the upstream face
+  // of the next (the layout strip stops at the cell rects, which leaves a gap
+  // where a machine is narrower than its rect). Items ride the same span.
+  const spans = conveyors.map((c) => {
+    const up = cellIndex.get(c.from_cell);
+    const dn = cellIndex.get(c.to_cell);
+    let x0 = c.x0;
+    let x1 = c.x1;
+    if (up !== undefined)
+      x0 = cells[up].rect.x + (cells[up].rect.w * shapes[up][1]) / 2;
+    if (dn !== undefined)
+      x1 = cells[dn].rect.x - (cells[dn].rect.w * shapes[dn][1]) / 2;
+    // Overlapping or tiny gaps (wide machines): fall back to the layout strip
+    if (x1 - x0 < 0.5) {
+      x0 = c.x0;
+      x1 = c.x1;
+    }
+    return { x0, x1, z: c.z };
+  });
+  const convCache = new Map();
+  spans.forEach((sp) => {
+    const len = Math.max(0.5, Math.abs(sp.x1 - sp.x0));
+    const key = len.toFixed(2);
+    let g = convCache.get(key);
+    if (!g) {
+      g = buildConveyor(len);
+      convCache.set(key, g);
+      sources.push(g);
+    }
+    staticParts.push(placed(g, (sp.x0 + sp.x1) / 2, 0, sp.z));
+  });
+
+  // Dock houses (blue inbound, steel outbound: the legend meaning). Their
+  // opening is left through (no wall behind it) so the shuttle and the trailer
+  // interior show. The trucks themselves are NOT baked in: dockFleet.js moves them.
+  const dockGeo = {
+    inbound: buildDock(STUDIO.blue, { open: true }),
+    outbound: buildDock(STUDIO.steel, { open: true }),
+  };
+  sources.push(...Object.values(dockGeo));
+  for (const d of docks)
+    staticParts.push(placed(dockGeo[d.kind] || dockGeo.outbound, d.x, 0, d.z));
+
+  const staticGeo = track(mergeGeometries(staticParts, false));
+  for (const g of staticParts) g.dispose();
+  for (const g of sources) g.dispose();
+  const staticMesh = addMesh(new Mesh(staticGeo, bodyMat));
+  staticMesh.castShadow = true;
+
+  // Picking proxy: one box per cell (footprint x model extent), never drawn.
+  // Raycasting ignores `visible`, rendering does not; instance id == cell index.
+  const proxyMat = track(new MeshBasicMaterial());
+  const machines = addMesh(
+    new InstancedMesh(box(), proxyMat, Math.max(1, cells.length)),
+  );
+  machines.count = cells.length;
+  machines.visible = false;
+  cells.forEach((c, i) => {
+    const [, fx, fz] = shapes[i];
     place(
       machines,
       i,
       c.rect.w * fx,
-      h,
+      pickH[i],
       c.rect.d * fz,
       c.rect.x,
-      h / 2,
+      pickH[i] / 2,
       c.rect.z,
     );
   });
 
-  // ---- andon tower lamps (one per non-static cell) --------------------------------
-  const lampMat = track(new MeshBasicMaterial());
-  const lamps = addMesh(
-    new InstancedMesh(box(), lampMat, Math.max(1, lampCells.length)),
+  // Hover: a faint translucent volume over the machine (the body is never tinted)
+  const hoverMat = track(
+    new MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    }),
   );
-  lamps.count = lampCells.length;
-  lamps.instanceMatrix.setUsage(DynamicDrawUsage); // flashes re-place lamps
-  // Lamp positions (x, y, z): kept so a flash can re-place a lamp bigger
-  const lampPos = lampCells.map((c) => {
+  const hoverFill = new Mesh(box(), hoverMat);
+  hoverFill.userData.noAO = true;
+  hoverFill.frustumCulled = false;
+  hoverFill.visible = false;
+  hoverFill.renderOrder = 2;
+  group.add(hoverFill);
+
+  // ---- state plates: a coloured base plate around a machine in an attention
+  // state (the body is never tinted). One instanced mesh, one slot per cell;
+  // running / idle cells keep a zero-scale slot.
+  const stateMat = mats.unlit({ color: 0xffffff });
+  const statePlates = addMesh(
+    new InstancedMesh(box(), stateMat, Math.max(1, cells.length)),
+  );
+  statePlates.count = cells.length;
+  statePlates.userData.noAO = true;
+  const hidden4 = new Matrix4().makeScale(0, 0, 0);
+  cells.forEach((c, i) => statePlates.setMatrixAt(i, hidden4));
+  function writePlate(i) {
+    if (!PLATE_STATES.has(states[i]) || cells[i].static) {
+      statePlates.setMatrixAt(i, hidden4);
+      return;
+    }
+    const r = cells[i].rect;
+    const [, fx, fz] = shapes[i];
+    place(
+      statePlates,
+      i,
+      r.w * fx + PLATE_MARGIN * 2,
+      0.05,
+      r.d * fz + PLATE_MARGIN * 2,
+      r.x,
+      0.095,
+      r.z,
+    );
+    statePlates.setColorAt(i, stateColor(states[i]));
+  }
+
+  // ---- andon tower lenses (3 per non-static cell) ----------------------------------
+  // The tower (pole, separators, cap) is part of the static machine geometry;
+  // the three lenses are instances here: bottom (green family), middle (amber
+  // family), top (red). The lit lens carries the state colour (the --state-*
+  // variables via the bridge); the others show a dim version of their own hue.
+  // Unlit, with the lit colour multiplied above 1.0 (LAMP_GAIN): the only things
+  // that pass the bloom threshold, so only lit lenses glow.
+  const lampMat = mats.lamp(1);
+  const lensGeo = track(
+    new CylinderGeometry(TOWER.radius, TOWER.radius, TOWER.lens, 14),
+  );
+  const lamps = addMesh(
+    new InstancedMesh(lensGeo, lampMat, Math.max(1, lampCells.length * 3)),
+  );
+  lamps.count = lampCells.length * 3;
+  lamps.instanceMatrix.setUsage(DynamicDrawUsage); // flashes re-place lenses
+  // Lens (x, y, z) per lamp cell: kept so a flash can re-place one bigger
+  const lensPos = lampCells.map((c) => {
     const i = cellIndex.get(c.id);
     const [h, fx, fz] = shapes[i];
-    // Front-left top corner: nearest to the home camera, never hidden by the
-    // robot arm that sits in the middle
-    return [
-      c.rect.x - (c.rect.w * fx) / 2 + 0.55,
-      h + 0.45,
-      c.rect.z + (c.rect.d * fz) / 2 - 0.55,
-    ];
+    return [0, 1, 2].map((seg) => {
+      const [lx, ly, lz] = towerLensPos(c.rect.w * fx, c.rect.d * fz, h, seg);
+      return [c.rect.x + lx, ly, c.rect.z + lz];
+    });
   });
+  // Which lens a state lights: running / idle -> bottom; blocked, starved,
+  // changeover -> middle; down -> top
+  const LIT_LENS = [0, 0, 1, 1, 2, 1];
+  const litLens = lampCells.map(() => 0);
   const placeLamp = (li, k = 1) => {
-    const [x, y, z] = lampPos[li];
-    place(lamps, li, 0.7 * k, 0.9 * k, 0.7 * k, x, y, z);
+    for (let seg = 0; seg < 3; seg++) {
+      const [x, y, z] = lensPos[li][seg];
+      const sc = seg === litLens[li] ? k : 1;
+      place(lamps, li * 3 + seg, sc, sc, sc, x, y, z);
+    }
   };
   lampCells.forEach((c, li) => placeLamp(li));
 
-  // ---- robot arms (base + upper arm + forearm), cells with robot:true -------------
+  // ---- robot arms: 6 joints, ONE InstancedMesh each, cells with robot:true ------------
+  // Chain per arm (every part is modelled with its joint at the origin):
+  //   base -> turret (yaw) -> upper arm (shoulder) -> forearm (elbow)
+  //   -> wrist (pitch, kept so the tool points down) -> gripper (roll)
+  // armPose() still supplies yaw / tilt / bend; the elbow and wrist angles are
+  // derived from them, so the animation inputs are unchanged.
   const armCells = cells.filter((c) => c.robot).slice(0, MAX_ARMS);
-  const armBaseGeo = track(new CylinderGeometry(0.45, 0.55, ARM.base, 12));
-  const armUpGeo = track(new BoxGeometry(ARM.w1, ARM.l1, ARM.w1));
-  armUpGeo.translate(0, ARM.l1 / 2, 0);
-  const armForeGeo = track(new BoxGeometry(ARM.w2, ARM.l2, ARM.w2));
-  armForeGeo.translate(0, ARM.l2 / 2, 0);
-  const armMat = track(new MeshStandardMaterial({ roughness: 0.5 }));
+  const armParts = buildArmParts();
+  const armMat = mats.paint({
+    vertexColors: true,
+    roughness: 0.4,
+    metalness: 0.3,
+  });
   const armN = Math.max(1, armCells.length);
-  const armBase = addMesh(new InstancedMesh(armBaseGeo, armMat, armN));
-  const armUp = addMesh(new InstancedMesh(armUpGeo, armMat, armN));
-  const armFore = addMesh(new InstancedMesh(armForeGeo, armMat, armN));
-  for (const m of [armBase, armUp, armFore]) m.count = armCells.length;
+  const ARM_JOINTS = ["base", "turret", "upper", "fore", "wrist", "gripper"];
+  const armMesh = {};
+  for (const name of ARM_JOINTS) {
+    const g = track(armParts[name]);
+    const m = addMesh(new InstancedMesh(g, armMat, armN));
+    m.count = armCells.length;
+    m.castShadow = true;
+    m.instanceMatrix.setUsage(DynamicDrawUsage);
+    armMesh[name] = m;
+  }
   const armHash = armCells.map((c) => hash01(c.id));
   const armCt = armCells.map((c) => cycleOf(c.cls));
   // Current (eased) pose per arm: the target changes abruptly with the cell
@@ -506,8 +723,13 @@ export function createFactoryScene({ site, bridge }) {
   const armCur = armCells.map(() => ({ yaw: 0, tilt: 0, bend: 0 }));
   const armGoal = { yaw: 0, tilt: 0, bend: 0 };
   const ARM_EASE = 4; // 1/s: how quickly an arm follows its target pose
+  // Elbow offset: armPose's `bend` is a small number around -1 (the old
+  // two-link arm); the articulated elbow opens by bend + this, which puts the
+  // forearm roughly horizontal at rest and reaching down at the stations
+  const ELBOW_OPEN = 2.05;
   let armsSeeded = false;
-  const yawM = new Matrix4();
+  const chain = new Matrix4();
+  const link = new Matrix4();
 
   // Pose every arm for `clock` (seconds); `dt` is the time since the last
   // call. The first call snaps to the target, later ones ease toward it.
@@ -522,49 +744,132 @@ export function createFactoryScene({ site, bridge }) {
       cur.tilt += (armGoal.tilt - cur.tilt) * k;
       cur.bend += (armGoal.bend - cur.bend) * k;
       const top = topOf(i);
-      // Pedestal disc on the machine roof, then the two links chained from it
-      m4.makeTranslation(c.rect.x, top + ARM.base / 2, c.rect.z);
-      armBase.setMatrixAt(n, m4);
-      yawM
+      const a2 = cur.bend + ELBOW_OPEN;
+      // Wrist pitch cancels the shoulder and elbow so the gripper hangs
+      // straight down (pi minus the forearm's absolute angle)
+      const a3 = Math.PI - (cur.tilt + a2);
+      // Roll follows the swing, so the jaws turn as the arm travels
+      const roll = cur.yaw * 2;
+      armMesh.base.setMatrixAt(n, m4.makeTranslation(c.rect.x, top, c.rect.z));
+      chain
         .makeRotationY(cur.yaw)
         .setPosition(c.rect.x, top + ARM.base, c.rect.z);
-      m4.copy(yawM).multiply(m5.makeRotationX(cur.tilt));
-      armUp.setMatrixAt(n, m4);
-      m4.multiply(m5.makeTranslation(0, ARM.l1, 0)).multiply(
-        m5.makeRotationX(cur.bend),
-      );
-      armFore.setMatrixAt(n, m4);
+      armMesh.turret.setMatrixAt(n, chain);
+      chain.multiply(link.makeTranslation(0, ARM.shoulder, 0));
+      chain.multiply(link.makeRotationX(cur.tilt));
+      armMesh.upper.setMatrixAt(n, chain);
+      chain.multiply(link.makeTranslation(0, ARM.l1, 0));
+      chain.multiply(link.makeRotationX(a2));
+      armMesh.fore.setMatrixAt(n, chain);
+      chain.multiply(link.makeTranslation(0, ARM.l2, 0));
+      chain.multiply(link.makeRotationX(a3));
+      armMesh.wrist.setMatrixAt(n, chain);
+      chain.multiply(link.makeTranslation(0, ARM.wrist, 0));
+      chain.multiply(link.makeRotationY(roll));
+      armMesh.gripper.setMatrixAt(n, chain);
     });
-    for (const m of [armBase, armUp, armFore])
-      m.instanceMatrix.needsUpdate = true;
+    for (const name of ARM_JOINTS)
+      armMesh[name].instanceMatrix.needsUpdate = true;
   }
   setArmPhase(0);
 
-  // ---- workers (capsule + head) and AGVs (flat box) --------------------------------
-  const bodyGeo = track(new CapsuleGeometry(0.22, 0.7, 3, 8));
-  const headGeo = track(new SphereGeometry(0.2, 10, 8));
-  const agvGeo = track(new BoxGeometry(0.9, 0.35, 1.3));
-  const bodyMat = track(new MeshStandardMaterial({ roughness: 0.7 }));
-  const headMat = track(new MeshStandardMaterial({ roughness: 0.7 }));
-  const agvMat = track(new MeshStandardMaterial({ roughness: 0.6 }));
-  const personBody = addMesh(new InstancedMesh(bodyGeo, bodyMat, MAX_WORKERS));
-  const personHead = addMesh(new InstancedMesh(headGeo, headMat, MAX_WORKERS));
-  const agvMesh = addMesh(new InstancedMesh(agvGeo, agvMat, MAX_WORKERS));
-  for (const m of [personBody, personHead, agvMesh]) {
-    m.instanceMatrix.setUsage(DynamicDrawUsage);
-    m.count = 0; // grows with the highest slot in use
+  // ---- workers and AGVs (the warehouse models) -----------------------------------------
+  // A vertex-coloured worker per role (vest and hat tell operators, packers and
+  // technicians apart) and the warehouse AGV: one InstancedMesh each. A person
+  // keeps the same slot index in the mesh of its role; the other roles' meshes
+  // keep that slot hidden.
+  const agvMat = mats.paint({
+    vertexColors: true,
+    roughness: 0.5,
+    metalness: 0.2,
+  });
+  // Role looks (the geometry carries the clothes; skin and hair are tinted per
+  // person by the shader): operators in dark workwear with ear defenders,
+  // packers in a green hi-vis vest and cap, technicians in a safety-yellow
+  // coverall with gloves and a tool belt
+  const ROLES = {
+    operator: {
+      shirt: 0x2f3846,
+      trouser: 0x2b3442,
+      hat: 0xe6e9ed,
+      muffs: true,
+      glove: 0x8a8f96,
+    },
+    packer: {
+      shirt: 0x5b6573,
+      trouser: 0x3a4655,
+      vest: STUDIO.active,
+      hat: null,
+      cap: 0x2c5f2d,
+      glasses: false,
+      glove: 0xd9d4c4,
+    },
+    technician: {
+      shirt: STUDIO.safety,
+      trouser: shadeHex(STUDIO.safety, 0.82),
+      hat: STUDIO.safety,
+      belt: true,
+      glove: 0x2c3036,
+    },
+  };
+  // Prototype geometry per role at two detail levels (swapped on a tier change)
+  const workerGeo = Object.fromEntries(
+    Object.entries(ROLES).map(([k, look]) => [
+      k,
+      [buildWorkerGeometry(look, 1), buildWorkerGeometry(look, 0)],
+    ]),
+  );
+  const workerRig = createWorkerRig(
+    mats.plastic({ vertexColors: true, roughness: 0.85 }),
+  );
+  const actors = buildPrototypes([
+    ...Object.keys(ROLES).map((key) => ({
+      key,
+      geometry: workerGeo[key][0],
+      material: workerRig.material,
+      count: MAX_WORKERS,
+      dynamic: true,
+    })),
+    {
+      key: "agv",
+      geometry: buildAgv(),
+      material: agvMat,
+      count: MAX_WORKERS,
+      dynamic: true,
+    },
+  ]);
+  // One animation attribute per role mesh, shared by both detail geometries
+  const animAttr = {};
+  for (const key of Object.keys(ROLES))
+    animAttr[key] = workerRig.attach(
+      actors.meshes[key],
+      MAX_WORKERS,
+      workerGeo[key],
+    );
+  track(...workerGeo.operator, ...workerGeo.packer, ...workerGeo.technician);
+  function setWorkerDetail(low) {
+    for (const key of Object.keys(ROLES))
+      actors.meshes[key].geometry = workerGeo[key][low ? 1 : 0];
   }
+  const agvMesh = actors.meshes.agv;
+  // Slots start hidden (a fresh InstancedMesh would show identity instances)
+  const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+  for (const mesh of actors.list) {
+    for (let i = 0; i < MAX_WORKERS; i++) mesh.setMatrixAt(i, HIDDEN);
+    mesh.count = 0; // grows with the highest slot in use
+    addMesh(mesh);
+  }
+  const roleMesh = (kind) => actors.meshes[kind] || actors.meshes.operator;
   // Interpolated people and AGVs (poses at ~250 ms behind the stream)
   const tracks = createActorTracks();
-  // actor id -> { agv, slot, kind, phase } (instance slot in its mesh)
+  // actor id -> { agv, slot, kind, phase, mesh } (instance slot in its mesh)
   const meta = new Map();
   const personFree = new Array(MAX_WORKERS).fill(null);
   const agvFree = new Array(MAX_WORKERS).fill(null);
   const qUp = new Quaternion();
   const vPos = new Vector3();
-  const vScl = new Vector3();
+  const vScl = new Vector3(1, 1, 1);
   const Y_AXIS = new Vector3(0, 1, 0);
-  const hideAt = (mesh, slot) => mesh.setMatrixAt(slot, m4.makeScale(0, 0, 0));
 
   // Claim an instance slot for an actor the first time it is seen
   function claim(a) {
@@ -573,15 +878,18 @@ export function createFactoryScene({ site, bridge }) {
     const slot = slots.indexOf(null);
     if (slot < 0) return null; // more actors than slots: extras are not drawn
     slots[slot] = a.id;
-    const m = { agv, slot, kind: a.kind, phase: hash01(a.id) * Math.PI * 2 };
+    const mesh = agv ? agvMesh : roleMesh(a.kind);
+    const m = {
+      agv,
+      slot,
+      kind: a.kind,
+      seed: hash01(a.id),
+      walk: 0,
+      ph: hash01(a.id) * Math.PI * 2,
+      mesh,
+    };
     meta.set(a.id, m);
-    if (agv) agvMesh.count = Math.max(agvMesh.count, slot + 1);
-    else
-      personBody.count = personHead.count = Math.max(
-        personBody.count,
-        slot + 1,
-      );
-    colourWorker(m);
+    mesh.count = Math.max(mesh.count, slot + 1);
     return m;
   }
 
@@ -590,36 +898,38 @@ export function createFactoryScene({ site, bridge }) {
     if (!m) return;
     meta.delete(a.id);
     (m.agv ? agvFree : personFree)[m.slot] = null;
-    if (m.agv) hideAt(agvMesh, m.slot);
-    else {
-      hideAt(personBody, m.slot);
-      hideAt(personHead, m.slot);
-    }
+    m.mesh.setMatrixAt(m.slot, HIDDEN);
   }
 
-  // A person: a shoulders-wide capsule turned by the heading (so the walking
-  // direction reads), bobbing while it moves; technicians are a little taller.
-  // heading h faces (sin h, cos h), the same convention as the warehouse.
-  function writePerson(m, pose, now) {
-    const tall = m.kind === "technician" ? 1.12 : 1;
-    const bob = pose.moving
-      ? BOB_H * Math.abs(Math.sin((now / 1000) * Math.PI * BOB_HZ + m.phase))
-      : 0;
+  // A person walks facing the heading (heading h faces (sin h, cos h), as the
+  // warehouse). The legs and arms are animated in the vertex shader from
+  // (phase, walk amount, idle mode, seed): the phase advances with the ground
+  // speed so the feet do not skate, the walk amount eases in and out, and a
+  // person standing still picks an idle pose (stand / inspect / type).
+  function writePerson(m, pose, now, dt) {
     qUp.setFromAxisAngle(Y_AXIS, pose.h);
-    vPos.set(pose.x, 0.57 * tall + bob, pose.z);
-    vScl.set(1.3 * tall, tall, 0.8 * tall);
-    personBody.setMatrixAt(m.slot, m4.compose(vPos, qUp, vScl));
-    // The head sits a touch toward the front
-    vPos.set(
-      pose.x + Math.sin(pose.h) * 0.05,
-      1.4 * tall + bob,
-      pose.z + Math.cos(pose.h) * 0.05,
-    );
-    vScl.setScalar(tall);
-    personHead.setMatrixAt(m.slot, m4.compose(vPos, qUp, vScl));
+    vPos.set(pose.x, 0, pose.z);
+    m.mesh.setMatrixAt(m.slot, m4.compose(vPos, qUp, vScl));
+    const want = pose.moving ? Math.min(1, pose.speed / 1.0) : 0;
+    m.walk += (want - m.walk) * Math.min(1, dt * 8);
+    if (m.walk > 0.02)
+      m.ph += (dt * Math.PI * 2 * Math.max(0.4, pose.speed)) / STRIDE_M;
+    let mode = MODE.stand;
+    if (m.walk < 0.5) {
+      // A technician standing at a down machine works on its terminal
+      let near = false;
+      if (m.kind === "technician") {
+        for (const i of downCells) {
+          const r = cells[i].rect;
+          if (Math.hypot(pose.x - r.x, pose.z - r.z) < LINK_REACH) near = true;
+        }
+      }
+      mode = idleMode(m.kind, m.seed, now / 1000, near);
+    }
+    animAttr[m.kind].setXYZW(m.slot, m.ph, m.walk, mode, m.seed);
   }
   function writeAgv(m, pose) {
-    m4.makeRotationY(pose.h).setPosition(pose.x, 0.28, pose.z);
+    m4.makeRotationY(pose.h).setPosition(pose.x, 0, pose.z);
     agvMesh.setMatrixAt(m.slot, m4);
   }
 
@@ -637,24 +947,117 @@ export function createFactoryScene({ site, bridge }) {
     tracks.push(fresh, now, kinds);
   }
 
+  // ---- dock trucks, shuttle and pallets (dockFleet.js) ---------------------------
+  // The factory stream carries no trucks, so visits are derived from data the
+  // floor does have: every `production.pallet_ready` event of THIS factory puts a
+  // finished pallet on the staging pad (queuePallet) and an outbound truck is
+  // called for the waiting pallets; inbound trucks bring materials on a regular
+  // cadence and the shuttle carries them to the store. Pallets already waiting
+  // when the floor opens (the snapshot's pallets_shipped > 0) seed the pad.
+  const staging = cells.find((c) => c.cls === "dock_staging");
+  const stageSpots = staging
+    ? [-1.1, 0, 1.1].map((dx) => ({
+        x: staging.rect.x + dx,
+        z:
+          staging.rect.z +
+          (staging.rect.d * shapeOf(staging.cls)[2]) / 2 +
+          0.85,
+      }))
+    : [];
+  const RAMP_Z0 = floorD / 2 - 1.3; // the leveler's tip, inside the south wall
+  const fleetNow = performance.now();
+  const fleet = southDocks.length
+    ? createDockFleet({
+        materials: mats,
+        now: fleetNow,
+        stage: stageSpots,
+        bays: southDocks.map((d, i) => {
+          const inbound = d.kind === "inbound";
+          const base = {
+            id: d.id,
+            kind: d.kind,
+            x: d.x,
+            sillZ: d.z - DOCK.z / 2,
+            rearZ: rearZ(d),
+            rampZ0: RAMP_Z0,
+            laneZ,
+            exitLaneZ,
+            entryX: laneX,
+            leveler: true,
+            worker: true,
+          };
+          if (inbound || !stageSpots.length) {
+            // Store (inbound) / a floor strip (no staging cell): fixed spots
+            // along the lane beside the dock, the pallet is carried in the
+            // building's own aisle
+            const sx = d.x + (inbound ? 1.1 : 0);
+            return {
+              ...base,
+              mode: "periodic",
+              period: INBOUND_PERIOD + (inbound ? 0 : 17 * i),
+              phase: inbound ? -10 : -40 - 13 * i,
+              n: INBOUND_PALLETS,
+              spots: [0, 1, 2, 3].map((k) => ({
+                x: sx,
+                z: RAMP_Z0 - 9.5 - k * 1.25,
+              })),
+            };
+          }
+          return { ...base, mode: "queue" };
+        }),
+      })
+    : null;
+  const seededPallets = (site?.factory?.kpis?.pallets_shipped || 0) > 0 ? 2 : 0;
+  for (let i = 0; i < seededPallets; i++) fleet?.queuePallet();
+  if (fleet) for (const m of fleet.meshes) addMesh(m);
+  // Dock workers borrow a packer slot while a truck is at their dock
+  const dockSlot = new Array(southDocks.length).fill(null);
+  function writeDockWorkers(now) {
+    if (!fleet) return;
+    fleet.workerPoses().forEach((wp, i) => {
+      const mesh = actors.meshes.packer;
+      if (!wp.active) {
+        if (dockSlot[i] === null) return;
+        mesh.setMatrixAt(dockSlot[i], HIDDEN);
+        personFree[dockSlot[i]] = null;
+        dockSlot[i] = null;
+        return;
+      }
+      if (dockSlot[i] === null) {
+        const slot = personFree.indexOf(null);
+        if (slot < 0) return;
+        personFree[slot] = `dock:${i}`;
+        dockSlot[i] = slot;
+        mesh.count = Math.max(mesh.count, slot + 1);
+      }
+      const slot = dockSlot[i];
+      qUp.setFromAxisAngle(Y_AXIS, wp.h);
+      vPos.set(wp.x, 0, wp.z);
+      mesh.setMatrixAt(slot, m4.compose(vPos, qUp, vScl));
+      animAttr.packer.setXYZW(slot, 0, 0, wp.mode, hash01(`dock${i}`));
+    });
+  }
+
   // ---- conveyor items (one instanced mesh, cap MAX_ITEMS) ----------------------------
   // Each strip carries boxes from its upstream cell toward the downstream one.
   // They move only while the upstream cell is RUNNING (frozen when it is
   // blocked, idle, starved, in changeover or down) and are spawned one per
   // upstream cycle time, so a faster machine puts more on the belt.
-  const itemGeo = track(new BoxGeometry(ITEM.w, ITEM.h, ITEM.d));
-  const itemMat = track(new MeshStandardMaterial({ roughness: 0.6 }));
+  const itemGeo = track(buildCarton());
+  const itemMat = mats.plastic({ vertexColors: true, roughness: 0.8 });
   const itemMesh = addMesh(new InstancedMesh(itemGeo, itemMat, MAX_ITEMS));
+  itemMesh.castShadow = true;
   itemMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   itemMesh.count = 0;
-  const belts = conveyors.map((c) => {
+  const belts = conveyors.map((c, k) => {
     const up = cellIndex.get(c.from_cell);
     const cycle = up === undefined ? DEFAULT_CT : cycleOf(cells[up].cls);
     return {
-      x0: c.x0,
-      dx: c.x1 - c.x0,
+      // Same span as the conveyor model (machine face to machine face)
+      x0: spans[k].x0,
+      dx: spans[k].x1 - spans[k].x0,
       z: c.z,
-      len: Math.max(0.5, Math.abs(c.x1 - c.x0)),
+      len: Math.max(0.5, Math.abs(spans[k].x1 - spans[k].x0)),
       up: up === undefined ? -1 : up,
       ct: cycle,
       // Position along the strip 0..1 of each item, oldest first
@@ -721,6 +1124,7 @@ export function createFactoryScene({ site, bridge }) {
   const beaconMesh = addMesh(
     new InstancedMesh(beaconGeo, beaconMat, MAX_BEACONS),
   );
+  beaconMesh.userData.noAO = true;
   beaconMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   beaconMesh.count = 0;
   const downCells = new Set(); // cell indexes currently DOWN
@@ -752,7 +1156,11 @@ export function createFactoryScene({ site, bridge }) {
     new BufferAttribute(linkPos, 3).setUsage(DynamicDrawUsage),
   );
   const linkMat = track(
-    new LineDashedMaterial({ dashSize: 0.55, gapSize: 0.35 }),
+    new LineDashedMaterial({
+      color: STUDIO.amber,
+      dashSize: 0.55,
+      gapSize: 0.35,
+    }),
   );
   const links = addMesh(new LineSegments(linkGeo, linkMat));
   linkGeo.setDrawRange(0, 0);
@@ -791,15 +1199,67 @@ export function createFactoryScene({ site, bridge }) {
     }
   }
 
+  // ---- fake ambient occlusion + blob shadows (Medium / Low) -----------------------------
+  // GTAO only runs on High; below that a soft dark decal under every machine
+  // grounds it. On Low (no shadow map) a blob follows each person / AGV.
+  const aoDecals = createFootprintDecals({
+    texture: textures.soft("square"),
+    capacity: cells.length,
+    opacity: 0.5,
+    y: 0.082, // above the area / line plates (0.07 high)
+  });
+  cells.forEach((c, i) => {
+    const [, fx, fz] = shapes[i];
+    aoDecals.write(
+      i,
+      c.rect.x,
+      c.rect.z,
+      c.rect.w * fx + 1.4,
+      c.rect.d * fz + 1.4,
+    );
+  });
+  aoDecals.commit(cells.length);
+  addMesh(aoDecals.mesh);
+  const blobs = createFootprintDecals({
+    texture: textures.soft("disc"),
+    capacity: MAX_WORKERS * 2,
+    opacity: 0.45,
+    y: 0.086,
+    order: 2,
+  });
+  addMesh(blobs.mesh);
+  // Actor footprints of this frame (x, z, w, d, heading), filled by update()
+  const foot = new Float32Array(MAX_WORKERS * 2 * 5);
+  let footN = 0;
+  let lastBlob = 0;
+  function updateBlobs(now) {
+    if (!blobs.mesh.visible || now - lastBlob < 1000 / BLOB_HZ) return;
+    lastBlob = now;
+    for (let i = 0; i < footN; i++) {
+      const o = i * 5;
+      blobs.write(
+        i,
+        foot[o],
+        foot[o + 1],
+        foot[o + 2],
+        foot[o + 3],
+        foot[o + 4],
+      );
+    }
+    blobs.commit(footN);
+  }
+
   // ---- node focus outline (floor frame + translucent volume) ------------------------
   const outlineMat = track(
     new MeshBasicMaterial({ transparent: true, depthWrite: false }),
   );
   const outline = new InstancedMesh(box(), outlineMat, 4);
+  outline.userData.noAO = true;
   const fillMat = track(
     new MeshBasicMaterial({ transparent: true, depthWrite: false }),
   );
   const fill = new Mesh(box(), fillMat);
+  fill.userData.noAO = true;
   outline.visible = false;
   fill.visible = false;
   outline.frustumCulled = false;
@@ -807,11 +1267,12 @@ export function createFactoryScene({ site, bridge }) {
   group.add(outline, fill);
   let outlineOn = false;
   let focusLineId = null; // the line whose cell labels are shown
+  let highlightedId = null; // the selected / focused node (a cell label shows for it)
 
   // Rect and height of a hierarchy node (area, line or cell), from the layout
   const nodeBox = (id) => {
     const i = cellIndex.get(id);
-    if (i !== undefined) return { rect: cells[i].rect, h: topOf(i) + 0.2 };
+    if (i !== undefined) return { rect: cells[i].rect, h: pickH[i] + 0.2 };
     const l = lineById.get(id);
     if (l) return { rect: l.rect, h: 0.2 };
     const a = areaById.get(id);
@@ -833,86 +1294,60 @@ export function createFactoryScene({ site, bridge }) {
     fill.position.set(r.x, h / 2, r.z);
   }
 
-  // ---- colours (re-run on theme change) ------------------------------------------------
+  // ---- colours -------------------------------------------------------------------------
+  // Studio constants, except the six cell-state colours (CSS `--state-*`, via
+  // the theme bridge). Re-run on a theme change only for those.
   const tmp = new Color();
-  const floorC = new Color();
-  const bodyBase = cells.map(() => new Color());
   let hoverIndex = -1;
   const stateColor = (code) => bridge.colors[STATE_KEYS[code] || "stIdle"];
 
-  function writeBody(i) {
-    tmp.copy(bodyBase[i]);
-    if (!cells[i].static)
-      tmp.lerp(stateColor(states[i]), BODY_TINT[states[i]] ?? 0.2);
-    if (i === hoverIndex) tmp.lerp(WHITE, HOVER_LIGHTEN);
-    machines.setColorAt(i, tmp);
-  }
+  // The machine body keeps its neutral paint in every state: the state shows
+  // on the lit andon lens, the base plate (attention states) and the beacon
+  // ring (down). Hover adds a faint volume, it never tints the body.
+  // Lights the lens of the cell's state (state colour, bloom gain) and dims the
+  // other two to their own hue; also resets any flash scaling.
   function writeLamp(i) {
     const li = lampOf[i];
-    if (li >= 0) lamps.setColorAt(li, stateColor(states[i]));
-  }
-
-  const workerColor = (kind, c) => {
-    // Operators dark/neutral, packers in the accent, technicians in the
-    // high-visibility warning tone, AGVs in the link tone
-    if (kind === "technician") return c.warning;
-    if (kind === "packer") return c.primary;
-    if (kind === "agv") return c.link;
-    return tmp.copy(c.text).lerp(c.surface, 0.3);
-  };
-  function colourWorker(m) {
-    const c = bridge.colors;
-    (m.agv ? agvMesh : personBody).setColorAt(m.slot, workerColor(m.kind, c));
-    if (!m.agv)
-      personHead.setColorAt(m.slot, tmp.copy(c.muted).lerp(c.surface, 0.5));
-    for (const mesh of [personBody, personHead, agvMesh]) {
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    if (li < 0) return;
+    litLens[li] = LIT_LENS[states[i]] ?? 0;
+    for (let seg = 0; seg < 3; seg++) {
+      lamps.setColorAt(
+        li * 3 + seg,
+        seg === litLens[li]
+          ? tmp.copy(stateColor(states[i])).multiplyScalar(LAMP_GAIN[states[i]])
+          : tmp.set(TOWER_LENS_HEX[seg]).multiplyScalar(UNLIT_LENS),
+      );
     }
-  }
-  function colourWorkers() {
-    for (const m of meta.values()) colourWorker(m);
+    placeLamp(li);
+    lamps.instanceMatrix.needsUpdate = true;
   }
 
   function applyTheme() {
-    const c = bridge.colors;
     blinkOff.clear(); // lamps are repainted lit below
-    floorC.copy(c.surface).lerp(c.bg, 0.4);
-    floorMat.color.copy(floorC);
-    gridMat.color.copy(c.border);
-    wallMat.color.copy(c.muted).lerp(c.surface, 0.45);
-    outlineMat.color.copy(c.link);
-    fillMat.color.copy(c.link);
-    convMat.color.copy(c.muted).lerp(c.surface, 0.3);
-    armMat.color.copy(c.text).lerp(c.surface, 0.45);
-    machineMat.color.set(0xffffff);
-    lampMat.color.set(0xffffff);
-    bodyMat.color.set(0xffffff);
-    headMat.color.set(0xffffff);
-    agvMat.color.set(0xffffff);
-    itemMat.color.copy(c.primary).lerp(c.text, 0.15);
-    beaconMat.color.copy(c.stDown);
-    linkMat.color.copy(c.warning);
-    plateMat.color.set(0xffffff);
-    padMat.color.set(0xffffff);
+    outlineMat.color.set(STUDIO.blue);
+    fillMat.color.set(STUDIO.blue);
+    beaconMat.color.copy(stateColor(DOWN)).multiplyScalar(BEACON_GAIN);
     padProps?.applyTheme();
-    dockMat.color.set(0xffffff);
 
     // Plates: yard, then one tint per area kind, then line strips
-    plates.setColorAt(0, tmp.copy(c.bg).lerp(c.border, 0.3));
+    plates.setColorAt(0, tmp.copy(C_FLOOR).lerp(DARK, 0.18));
     areas.forEach((a, i) => {
       // Production areas carry a category; packing and materials do not
       // (subtle tints; the alarm colours stay reserved for cell states)
       const tint = a.category
-        ? [c.link, 0.12]
+        ? [STUDIO.blue, 0.1]
         : a.id.endsWith("/pack")
-          ? [c.success, 0.08]
-          : [c.muted, 0.16];
-      plates.setColorAt(1 + i, tmp.copy(floorC).lerp(tint[0], tint[1]));
+          ? [STUDIO.active, 0.07]
+          : [STUDIO.steel, 0.16];
+      plates.setColorAt(
+        1 + i,
+        tmp.copy(C_FLOOR).lerp(new Color(tint[0]), tint[1]),
+      );
     });
     lines.forEach((l, i) =>
       plates.setColorAt(
         1 + areas.length + i,
-        tmp.copy(floorC).lerp(c.border, 0.55),
+        tmp.copy(C_FLOOR).lerp(DARK, 0.12),
       ),
     );
     plates.instanceColor.needsUpdate = true;
@@ -921,29 +1356,20 @@ export function createFactoryScene({ site, bridge }) {
       padMesh.setColorAt(
         i,
         p.kind === "berth"
-          ? tmp.copy(c.bg).lerp(c.link, 0.28)
-          : tmp.copy(c.bg).lerp(c.muted, 0.35),
+          ? tmp.copy(C_FLOOR).lerp(new Color(STUDIO.blue), 0.28)
+          : tmp.copy(C_FLOOR).lerp(C_STEEL, 0.5),
       ),
     );
     if (padMesh) padMesh.instanceColor.needsUpdate = true;
 
-    // Inbound = link tint, outbound = muted tint (as in the warehouse)
-    docks.forEach((d, i) =>
-      dockMesh.setColorAt(i, d.kind === "inbound" ? c.link : c.muted),
-    );
-    if (dockMesh) dockMesh.instanceColor.needsUpdate = true;
-
+    // Docks, machines and trailers carry their colours in the geometry
     cells.forEach((cell, i) => {
-      // Class shading: a small stable lightness shift per class
-      const shift = (hash01(cell.cls) - 0.5) * 0.18;
-      bodyBase[i].copy(c.muted).lerp(c.surface, cell.static ? 0.55 : 0.3);
-      bodyBase[i].lerp(shift > 0 ? WHITE : c.text, Math.abs(shift));
-      writeBody(i);
       writeLamp(i);
+      writePlate(i);
     });
-    machines.instanceColor.needsUpdate = true;
     lamps.instanceColor.needsUpdate = true;
-    colourWorkers();
+    if (statePlates.instanceColor) statePlates.instanceColor.needsUpdate = true;
+    statePlates.instanceMatrix.needsUpdate = true;
   }
 
   // ---- live state ------------------------------------------------------------------------
@@ -959,8 +1385,10 @@ export function createFactoryScene({ site, bridge }) {
     const i = cellIndex.get(id);
     if (i === undefined || states[i] === code) return false;
     states[i] = code;
-    writeBody(i);
     writeLamp(i);
+    writePlate(i);
+    statePlates.instanceMatrix.needsUpdate = true;
+    if (statePlates.instanceColor) statePlates.instanceColor.needsUpdate = true;
     if (code === DOWN) downCells.add(i);
     else downCells.delete(i);
     const li = lampOf[i];
@@ -972,7 +1400,6 @@ export function createFactoryScene({ site, bridge }) {
   }
 
   function commitColors() {
-    machines.instanceColor.needsUpdate = true;
     lamps.instanceColor.needsUpdate = true;
   }
 
@@ -1018,12 +1445,14 @@ export function createFactoryScene({ site, bridge }) {
       const i = lampCellIndex[li];
       if (p >= 1) {
         flashAt.delete(li);
-        placeLamp(li);
-        writeLamp(i);
+        writeLamp(i); // also puts the lens back to its normal size
       } else {
         lamps.setColorAt(
-          li,
-          tmp.copy(stateColor(states[i])).lerp(WHITE, 1 - p),
+          li * 3 + litLens[li],
+          tmp
+            .copy(stateColor(states[i]))
+            .lerp(WHITE, 1 - p)
+            .multiplyScalar(LAMP_GAIN[states[i]]),
         );
         placeLamp(li, 1 + 0.6 * (1 - p));
       }
@@ -1037,10 +1466,11 @@ export function createFactoryScene({ site, bridge }) {
         if (off) blinkOff.add(li);
         else blinkOff.delete(li);
         lamps.setColorAt(
-          li,
+          li * 3 + litLens[li],
+          // Dark half of the blink: the lens dims to a faint glow
           off
-            ? tmp.copy(stateColor(DOWN)).lerp(bridge.colors.surface, 0.8)
-            : stateColor(DOWN),
+            ? tmp.copy(stateColor(DOWN)).multiplyScalar(0.9)
+            : tmp.copy(stateColor(DOWN)).multiplyScalar(LAMP_GAIN[DOWN]),
         );
         dirty = true;
       }
@@ -1090,8 +1520,12 @@ export function createFactoryScene({ site, bridge }) {
         id: c.id,
         kind: "cell",
         anchor: new Vector3(c.rect.x, topOf(i) + 1.6, c.rect.z),
-        prio: 2,
-        enabled: () => focusLineId !== null && c.line_id === focusLineId,
+        // Cell names only for the hovered cell and the selected / focused one
+        // (line headers carry the overview): at most two at a time. The
+        // hovered one outranks the line headers when the cap is reached.
+        prio: () => (hoverIndex === cellIndex.get(c.id) ? 6 : 2),
+        enabled: () =>
+          hoverIndex === cellIndex.get(c.id) || highlightedId === c.id,
         ...LOD.cell,
       });
     });
@@ -1109,7 +1543,7 @@ export function createFactoryScene({ site, bridge }) {
       out.push({
         id: `prop:${p.kind}`,
         kind: "prop",
-        anchor: new Vector3(p.rect.x, p.kind === "berth" ? 6 : 5, p.rect.z),
+        anchor: new Vector3(p.rect.x, p.kind === "berth" ? 9 : 5, p.rect.z),
         prio: 3,
         enabled: () => padProps.labelVisible(p.kind),
         ...LOD.pad,
@@ -1121,15 +1555,42 @@ export function createFactoryScene({ site, bridge }) {
   const find = (id) =>
     cells[cellIndex.get(id)] || lineById.get(id) || areaById.get(id) || null;
 
+  // The studio light fits its one shadow map to the yard (floor + pads + docks)
+  const bounds = {
+    minX: yard.x - yard.w / 2,
+    maxX: yard.x + yard.w / 2,
+    minZ: yard.z - yard.d / 2,
+    maxZ: yard.z + yard.d / 2,
+    maxY: 7,
+  };
+
   return {
     group,
+    bounds,
     kind: "factory",
+    // Called by the render pipeline: 'high' (GTAO + shadow map), 'medium'
+    // (shadow map + AO decals), 'low' (AO decals + blob shadows), null on exit
+    setQualityTier(tier) {
+      aoDecals.mesh.visible = tier === "medium" || tier === "low";
+      blobs.mesh.visible = tier === "low";
+      lastBlob = 0;
+      setWorkerDetail(tier === "low"); // fewer segments, no fingers on Low
+      // Vehicles and the quay / apron scenery follow the tier (LOD)
+      if (tier) padProps?.setTier(tier);
+    },
     cells,
     applyBlock,
     applyState,
     applyTheme,
     setArmPhase,
     setWorkers,
+    // A finished pallet is ready for an outbound truck (a live
+    // `production.pallet_ready` event of this factory)
+    queuePallet: () => fleet?.queuePallet() ?? false,
+    // DEV: dock fleet timeline / force a visit ("inbound" | "outbound" | bay id)
+    dockDebug: (now = performance.now()) => fleet?.debug(now) ?? null,
+    dockCall: (what, now = performance.now()) => fleet?.debugCall(what, now),
+    dockSeek: (id, s, now = performance.now()) => fleet?.debugSeek(id, s, now),
     // Shipments loading at this factory's pads (see padProps.setLoading)
     setPadLoading: (list, animate) =>
       padProps?.setLoading(list, performance.now(), animate),
@@ -1140,17 +1601,20 @@ export function createFactoryScene({ site, bridge }) {
       const hit = raycaster.intersectObjects([machines, lamps], false)[0];
       if (!hit) return null;
       if (hit.object === machines) return cells[hit.instanceId]?.id || null;
-      return lampCells[hit.instanceId]?.id || null;
+      // Three lenses per lamp cell
+      return lampCells[Math.floor(hit.instanceId / 3)]?.id || null;
     },
-    // Lighten one machine (hover / keyboard focus); null clears
+    // Highlight one machine with a faint volume (hover / keyboard focus); null clears
     hoverNode(id) {
       const next = id ? (cellIndex.get(id) ?? -1) : -1;
       if (next === hoverIndex) return;
-      const prev = hoverIndex;
       hoverIndex = next;
-      if (prev >= 0) writeBody(prev);
-      if (next >= 0) writeBody(next);
-      machines.instanceColor.needsUpdate = true;
+      hoverFill.visible = next >= 0;
+      if (next < 0) return;
+      const r = cells[next].rect;
+      const [, fx, fz] = shapes[next];
+      hoverFill.scale.set(r.w * fx + 0.1, pickH[next] + 0.05, r.d * fz + 0.1);
+      hoverFill.position.set(r.x, (pickH[next] + 0.05) / 2, r.z);
     },
     // Camera framing: the rig multiplies `size` by 1.6 (min 14 m), so wide
     // strips (lines, areas) are scaled down to fill the viewport instead of
@@ -1176,6 +1640,7 @@ export function createFactoryScene({ site, bridge }) {
       outline.visible = outlineOn;
       fill.visible = outlineOn;
       const i = id ? cellIndex.get(id) : undefined;
+      highlightedId = id || null;
       focusLineId =
         i !== undefined ? cells[i].line_id : lineById.has(id) ? id : null;
       if (b) {
@@ -1199,22 +1664,42 @@ export function createFactoryScene({ site, bridge }) {
       lastUpdate = now;
       // People and AGVs, interpolated ~250 ms behind the stream
       techs.length = 0;
+      footN = 0;
       const gone = tracks.update(now, (a, pose) => {
         const m = meta.get(a.id) || claim(a);
         if (!m) return;
+        if (footN < MAX_WORKERS * 2) {
+          const o = footN++ * 5;
+          foot[o] = pose.x;
+          foot[o + 1] = pose.z;
+          foot[o + 2] = m.agv ? 1.6 : 0.9;
+          foot[o + 3] = m.agv ? 2.2 : 0.9;
+          foot[o + 4] = pose.h;
+        }
         if (m.agv) writeAgv(m, pose);
         else {
-          writePerson(m, pose, now);
+          writePerson(m, pose, now, dt);
           if (m.kind === "technician") techs.push(pose);
         }
       });
       for (const a of gone) release(a);
-      personBody.instanceMatrix.needsUpdate = true;
-      personHead.instanceMatrix.needsUpdate = true;
-      agvMesh.instanceMatrix.needsUpdate = true;
+      if (fleet) {
+        fleet.update(now);
+        writeDockWorkers(now);
+        // Truck footprints join the blob shadows (Low tier)
+        const f = fleet.footprints();
+        for (let i = 0; i + 4 < f.length && footN < MAX_WORKERS * 2; i += 5) {
+          const o = footN++ * 5;
+          for (let k = 0; k < 5; k++) foot[o + k] = f[i + k];
+        }
+      }
+      for (const mesh of actors.list) mesh.instanceMatrix.needsUpdate = true;
+      for (const a of Object.values(animAttr)) a.needsUpdate = true;
+      workerRig.setTime(now / 1000);
       setArmPhase(now / 1000, dt);
       updateItems(dt);
       updateLamps(now);
+      updateBlobs(now);
       updateBeacons(now);
       updateLinks();
       padProps?.update(now);
@@ -1240,7 +1725,7 @@ export function createFactoryScene({ site, bridge }) {
       return {
         cells: cells.length,
         machines: machines.count,
-        lamps: lamps.count,
+        lamps: lampCells.length,
         arms: armCells.length,
         workers,
         agvs,
@@ -1248,8 +1733,12 @@ export function createFactoryScene({ site, bridge }) {
         docks: docks.length,
         pads: pads.length,
         lampsByState: byState,
-        // The focus outline adds 2 draw calls while a node is focused
-        drawCalls: meshes.filter((m) => m.visible).length + (outlineOn ? 2 : 0),
+        // The focus outline adds 2 draw calls while a node is focused, the
+        // hover volume 1
+        drawCalls:
+          meshes.filter((m) => m.visible).length +
+          (outlineOn ? 2 : 0) +
+          (hoverFill.visible ? 1 : 0),
       };
     },
     // DEV: the live layer (cell state counts by wire code, down cells,
@@ -1281,7 +1770,11 @@ export function createFactoryScene({ site, bridge }) {
     debugLamps() {
       return lampCells.map((c) => {
         const col = new Color();
-        lamps.getColorAt(lampOf[cellIndex.get(c.id)], col);
+        const li = lampOf[cellIndex.get(c.id)];
+        lamps.getColorAt(li * 3 + litLens[li], col); // the lit lens
+        // Undo the bloom gain to compare with the plain state colour (a lamp
+        // caught in the flash / blink animation reads off, as before)
+        col.multiplyScalar(1 / LAMP_GAIN[states[cellIndex.get(c.id)]]);
         return {
           id: c.id,
           state: states[cellIndex.get(c.id)],
@@ -1292,6 +1785,13 @@ export function createFactoryScene({ site, bridge }) {
     },
     dispose() {
       padProps?.dispose();
+      fleet?.dispose();
+      actors.dispose();
+      workerRig.dispose();
+      aoDecals.dispose();
+      blobs.dispose();
+      mats.dispose();
+      textures.dispose();
       tracks.clear();
       outline.dispose();
       for (const m of meshes) {

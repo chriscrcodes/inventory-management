@@ -179,6 +179,12 @@ export const api = {
     return response.data;
   },
 
+  // One entry per city: { id, name, lat, lng, kind_counts, caps, site_ids }
+  async getTwinCities() {
+    const response = await axios.get(`${API_BASE_URL}/twin/cities`);
+    return response.data;
+  },
+
   async getTwinSnapshot(site = "all") {
     const response = await axios.get(`${API_BASE_URL}/twin/snapshot`, {
       params: { site },

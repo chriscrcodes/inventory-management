@@ -177,14 +177,13 @@ onBeforeUnmount(() => clearTimeout(announceTimer));
 </script>
 
 <template>
-  <section class="glass feed" :aria-label="t('twin.feed.title')">
+  <section class="feed" :aria-label="t('twin.feed.title')">
     <header class="feed-head">
-      <h3 class="feed-title">
-        {{ t("twin.feed.title") }}
-        <span class="feed-count" :title="t('twin.feed.countLabel')"
-          >({{ scoped.length }})</span
-        >
-      </h3>
+      <span class="feed-count" :title="t('twin.feed.countLabel')">{{
+        scoped.length === 1
+          ? t("twin.feed.countOne")
+          : t("twin.feed.countText", { count: scoped.length })
+      }}</span>
       <span class="toggles">
         <button
           v-if="node"
@@ -239,42 +238,27 @@ onBeforeUnmount(() => clearTimeout(announceTimer));
 </template>
 
 <style scoped>
-.glass {
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 4px 16px var(--shadow);
-  color: var(--text);
-}
-
-/* Fixed basis so the panel never changes size as events arrive */
+/* Fills the Feed tab of the Properties dock */
 .feed {
   display: flex;
-  flex: 0 1 24rem;
   flex-direction: column;
+  height: 100%;
   min-height: 0;
-  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+  padding: 8px 4px 0 12px;
+  color: var(--text);
 }
 
 .feed-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0 0.25rem 0.375rem 0;
-}
-
-.feed-title {
-  margin: 0;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--muted);
+  gap: 8px;
+  padding: 0 8px 8px 0;
 }
 
 .feed-count {
-  font-weight: 400;
+  color: var(--muted);
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -286,7 +270,7 @@ onBeforeUnmount(() => clearTimeout(announceTimer));
 }
 
 .chip-toggle {
-  padding: 0.0625rem 0.5rem;
+  padding: 1px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: transparent;
@@ -352,7 +336,7 @@ onBeforeUnmount(() => clearTimeout(announceTimer));
 }
 
 .sev {
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   color: var(--muted);
 }
@@ -385,7 +369,7 @@ onBeforeUnmount(() => clearTimeout(announceTimer));
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;

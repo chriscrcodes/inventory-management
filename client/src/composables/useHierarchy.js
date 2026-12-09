@@ -9,13 +9,28 @@ import ja from "../locales/ja";
 // and the inspector (module-level singleton, like useFilters). Node data is
 // plain and read-only, so it lives in shallow refs.
 
+// "city" is a UI grouping (the campus view), not an ISA-95 level: it sits
+// between the enterprise and its sites for the breadcrumb and the search only.
+// City nodes are synthetic (`city:<id>`), built from /api/twin/cities.
 export const LEVELS = ["enterprise", "site", "area", "line", "cell"];
-const DEPTH = Object.fromEntries(LEVELS.map((l, i) => [l, i]));
+const DEPTH = {
+  enterprise: 0,
+  city: 1,
+  site: 2,
+  area: 3,
+  line: 4,
+  cell: 5,
+};
+export const CITY_PREFIX = "city:";
+export const isCityId = (id) =>
+  typeof id === "string" && id.startsWith(CITY_PREFIX);
 const MAX_RESULTS = 12;
 const MAX_SHIPMENT_RESULTS = 4;
 
 const nodes = shallowRef([]);
 const enterprise = shallowRef(null);
+// /api/twin/cities: [{ id, name, lat, lng, kind_counts, caps, site_ids }]
+const cities = shallowRef([]);
 const loading = ref(false);
 const errorKey = ref(null);
 let loadPromise = null;
@@ -34,6 +49,32 @@ const model = computed(() => {
     else roots.push(n);
   }
   return { byId, children, roots };
+});
+
+// city id -> synthetic node, rebuilt when the hierarchy or the cities change
+const cityModel = computed(() => {
+  const map = new Map();
+  const root = enterprise.value?.id;
+  for (const c of cities.value) {
+    map.set(`${CITY_PREFIX}${c.id}`, {
+      id: `${CITY_PREFIX}${c.id}`,
+      level: "city",
+      name: c.name,
+      cityId: c.id,
+      kind: null,
+      demo: c.kind_counts?.factory > 0,
+      caps: c.caps,
+      site_ids: c.site_ids,
+      geo: { lat: c.lat, lng: c.lng },
+      path_ids: root
+        ? [root, `${CITY_PREFIX}${c.id}`]
+        : [`${CITY_PREFIX}${c.id}`],
+      site_id: null,
+      tags: ["city", "campus"],
+      categories: [],
+    });
+  }
+  return map;
 });
 
 // ---- text helpers ------------------------------------------------------------
@@ -114,6 +155,8 @@ export function useHierarchy() {
   const labelOf = (node) => {
     if (!node) return "";
     switch (node.level) {
+      case "city":
+        return tr(`twin.campus.cityName.${node.cityId}`, {}, node.name);
       case "enterprise":
         // Same company name the app header shows (nav.companyName), if any
         return tr("nav.companyName", {}, node.name);
@@ -175,6 +218,7 @@ export function useHierarchy() {
   // Equipment / area class as plain text ("Slot", "Reflow Oven", "Storage")
   const classLabel = (node) => {
     if (node.level === "enterprise") return t("twin.level.enterprise");
+    if (node.level === "city") return t("twin.level.city");
     if (node.level === "site") return t(`twin.kind.${node.kind}`);
     if (node.level === "area") return labelOf(node);
     const key = `twin.eq.${node.cls}`;
@@ -197,10 +241,29 @@ export function useHierarchy() {
     return s === key ? c : s;
   };
 
-  const byId = (id) => model.value.byId.get(id) || null;
+  const byId = (id) =>
+    model.value.byId.get(id) || cityModel.value.get(id) || null;
   const childrenOf = (id) => model.value.children.get(id) || [];
-  const pathNodes = (node) =>
-    node ? node.path_ids.map(byId).filter(Boolean) : [];
+  // The sites of a city, in server order
+  const sitesOfCity = (cityId) =>
+    nodes.value.filter((n) => n.level === "site" && n.city === cityId);
+  // The city node a node belongs to (itself for a city); null when unknown
+  const cityNodeOf = (node) => {
+    if (!node) return null;
+    if (node.level === "city") return node;
+    const site = node.level === "site" ? node : byId(node.site_id);
+    return site?.city ? cityModel.value.get(CITY_PREFIX + site.city) : null;
+  };
+  // Enterprise > City > Site > ... The city crumb appears only for cities with
+  // several buildings: for a single-building city it would repeat the site name.
+  const pathNodes = (node) => {
+    if (!node) return [];
+    const path = node.path_ids.map(byId).filter(Boolean);
+    if (node.level === "city" || node.level === "enterprise") return path;
+    const city = cityNodeOf(node);
+    if (city && sitesOfCity(city.cityId).length > 1) path.splice(1, 0, city);
+    return path;
+  };
 
   const descendants = (node) => {
     const out = [];
@@ -231,8 +294,7 @@ export function useHierarchy() {
   // ---- search index (rebuilt when the locale or the data changes) --------------
   const index = computed(() => {
     currentLocale.value; // dependency: labels and product names are localised
-    const m = model.value;
-    return nodes.value.map((node) => {
+    return [...cityModel.value.values(), ...nodes.value].map((node) => {
       const label = labelOf(node);
       const cls = classLabel(node);
       const names = [...new Set([norm(label), norm(node.name)])];
@@ -248,10 +310,9 @@ export function useHierarchy() {
         ...(node.categories || []),
         ...(node.categories || []).map(categoryLabel),
       ];
-      const ancestors = node.path_ids
-        .slice(0, -1)
-        .map((id) => m.byId.get(id))
-        .filter(Boolean);
+      // Ancestors include the city of a multi-building site, so "Shenzhen"
+      // finds its buildings (and their lines) through the path words
+      const ancestors = pathNodes(node).slice(0, -1);
       const pathLabels = ancestors.map(labelOf);
       // Codes that count as an exact "location" hit: SKUs and the slot code
       const codes = new Set(
@@ -407,6 +468,15 @@ export function useHierarchy() {
         nodes.value = data.nodes || [];
         enterprise.value =
           nodes.value.find((n) => n.level === "enterprise") || null;
+        return api
+          .getTwinCities()
+          .then((list) => {
+            cities.value = list || [];
+          })
+          .catch((err) => {
+            // The campus view degrades to the sites alone
+            console.error("Failed to load the twin cities:", err);
+          });
       })
       .catch((err) => {
         console.error("Failed to load the twin hierarchy:", err);
@@ -422,6 +492,9 @@ export function useHierarchy() {
   return {
     nodes,
     enterprise,
+    cities,
+    cityNodeOf,
+    sitesOfCity,
     loading,
     error: computed(() => (errorKey.value ? t(errorKey.value) : null)),
     roots: computed(() => model.value.roots),

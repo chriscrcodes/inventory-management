@@ -7,11 +7,12 @@ import pytest
 
 import mock_data
 from twin import factory_sim as fs
+from twin.enterprise import load_enterprise
 from twin.hierarchy import build_hierarchy
 from twin.simulator import TwinSimulator
 from twin.stream import _Subscriber
 
-FACTORY_IDS = ("sz", "wro", "tij")
+FACTORY_IDS = tuple(f.id for f in load_enterprise().factories)  # the 3 originals, then the 4 added plants
 
 
 @pytest.fixture(scope="module")
@@ -140,11 +141,14 @@ class TestOutput:
         sim, events, _ = history
         ready = _factory_events(events, "production.pallet_ready")
         assert ready
-        made = {"sz": {"Circuit Boards", "Sensors"}, "wro": {"Controllers", "Power Supplies"}, "tij": {"Actuators"}}
+        made = {f.id: set(f.categories) for f in load_enterprise().factories}
         for e in ready:
             assert e["params"]["category"] in made[e["site"]]
         departed = [e for e in events if e["type"] == "shipment.departed" and e["params"]["from"] in FACTORY_IDS]
-        assert len(departed) >= len(ready) - 10  # a few may have been held back at the shipment cap
+        # Pallets are held back at the shipment cap (24 active + queued), which binds more now that a ship or
+        # plane loads for 60 s and a trip lasts 75-480 s. With 7 plants (was 3) the cap binds harder
+        # (measured 55% left over 40 minutes): at least a third still left their factory
+        assert len(departed) >= len(ready) // 3
 
     def test_pallets_shipped_counter_matches_events(self, history):
         sim, events, _ = history

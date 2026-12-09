@@ -17,12 +17,21 @@ import { createShipmentLayer } from "./shipments.js";
 import { createThemeBridge } from "./themeBridge.js";
 import { createWarehouseScene } from "./warehouseScene.js";
 import { createFactoryScene } from "./factoryScene.js";
+import { createCampusScene } from "./campusScene.js";
+import {
+  createGovernor,
+  createRenderPipeline,
+  detectTier,
+  tierConfig,
+} from "./renderPipeline.js";
 
 const LAND_URL = `${import.meta.env.BASE_URL}twin/land-110m.json`;
-const SLOW_FRAME_MS = 50;
-const SLOW_FRAMES_BEFORE_DOWNSCALE = 30;
+const QUALITY_MODES = ["auto", "high", "medium", "low"];
 const CLICK_DRAG_PX = 5;
 const HOVER_THROTTLE_MS = 30;
+// Two clicks on the same building within this time enter it (a drag in
+// between breaks the pair: only pointer-ups under CLICK_DRAG_PX count)
+const DOUBLE_CLICK_MS = 380;
 
 // DEV only: count live engines so route-cycling can prove nothing leaks
 let liveEngines = 0;
@@ -33,7 +42,9 @@ let liveEngines = 0;
 export function createTwinEngine(
   host,
   {
-    onSiteClick,
+    onSiteClick, // (cityId) a globe marker (one per city)
+    onBuildingClick, // campus: (siteId) select a building
+    onBuildingEnter, // campus: (siteId) double-click on a building
     onStateChange,
     onRackHover,
     onRackClick,
@@ -51,12 +62,13 @@ export function createTwinEngine(
 
   const renderer = new WebGLRenderer({
     antialias: true,
-    alpha: true, // transparent clear: the host's themed background shows through
+    // Opaque canvas: the studio / space gradients are drawn inside the scene
+    // (renderPipeline.js), independent of the app theme
+    alpha: false,
     powerPreference: "high-performance",
   });
-  let maxDpr = Math.min(window.devicePixelRatio || 1, 2);
-  renderer.setPixelRatio(maxDpr);
-  renderer.setClearColor(0x000000, 0);
+  const deviceDpr = window.devicePixelRatio || 1;
+  renderer.setPixelRatio(1);
   const canvas = renderer.domElement;
   canvas.style.display = "block";
   canvas.style.width = "100%";
@@ -71,11 +83,24 @@ export function createTwinEngine(
   camera.position.copy(latLngToVec3(22, -20, 3.3));
   camera.lookAt(0, 0, 0);
 
-  // Cross-fade overlay used to hide the globe/warehouse scene swap. It sits
-  // inside the host (below the HUD) and takes its colour from the theme.
+  // The render pipeline owns tone mapping, backgrounds, lights, shadows, IBL
+  // and the post-processing tiers
+  const pipeline = createRenderPipeline({
+    renderer,
+    scene,
+    camera,
+    reducedMotion,
+    // The composer could not run: the engine reports Low from now on
+    onFallback: () => {
+      fellBack = true;
+    },
+  });
+
+  // Cross-fade overlay used to hide the globe/site scene swap. It sits inside
+  // the host (below the HUD) and takes the colour of the scene background
+  // (space for the globe, studio graphite for a site), not the app theme.
   const fadeEl = document.createElement("div");
-  fadeEl.style.cssText =
-    "position:absolute;inset:0;background:var(--bg);opacity:0;pointer-events:none;";
+  fadeEl.style.cssText = `position:absolute;inset:0;background:${pipeline.fadeColor("globe")};opacity:0;pointer-events:none;`;
   host.appendChild(fadeEl);
 
   const bridge = createThemeBridge();
@@ -97,10 +122,20 @@ export function createTwinEngine(
   // stats() }. Warehouse-only and factory-only extras are reached through
   // the two typed getters below.
   let siteScene = null;
-  let siteKind = null; // 'warehouse' | 'factory'
-  let siteSceneId = null;
+  let siteKind = null; // 'warehouse' | 'factory' | 'campus'
+  let siteSceneId = null; // the site id, or the city id for a campus
   const warehouse = () => (siteKind === "warehouse" ? siteScene : null);
   const factory = () => (siteKind === "factory" ? siteScene : null);
+  const campus = () => (siteKind === "campus" ? siteScene : null);
+  // The scenes that pick hierarchy nodes by hover (factory cells, buildings)
+  const nodeScene = () =>
+    siteKind === "factory" || siteKind === "campus" ? siteScene : null;
+  // City data (one globe marker per city) and the site -> city map
+  let cityList = []; // [{ id, name, lat, lng, caps, site_ids }]
+  const siteCity = new Map();
+  let selectedBuilding = null; // campus outline (a site id)
+  let buildingStatus = {}; // siteId -> { down } (campus beacons)
+  let lastClick = null; // { id, t } for the double-click on a building
   // siteId -> snapshot site of a factory (layout + live block), fetched lazily
   // by the view on entry; kept apart from the warehouse layouts
   const factorySites = new Map();
@@ -126,8 +161,6 @@ export function createTwinEngine(
   let labelEls = new Map();
   let width = 1;
   let height = 1;
-  let downscaled = false;
-  let slowStreak = 0;
   let last = 0;
   let clock = 0;
   const abort = new AbortController();
@@ -136,6 +169,7 @@ export function createTwinEngine(
     width = Math.max(1, host.clientWidth);
     height = Math.max(1, host.clientHeight);
     renderer.setSize(width, height, false);
+    pipeline.setSize(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     globe?.setPixelScale(renderer.domElement.height);
@@ -143,11 +177,31 @@ export function createTwinEngine(
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(host);
 
+  // One marker per city: sites that share a city collapse into one entry. A
+  // city holding any factory gets the factory marker. Without city data (the
+  // fetch failed) every site stays its own marker.
+  const markerList = () => {
+    const sites = pendingSites?.sites || [];
+    if (!cityList.length) return sites;
+    return cityList.map((c) => {
+      const members = sites.filter((s) => (s.city || s.id) === c.id);
+      return {
+        id: c.id,
+        name: c.name,
+        lat: c.lat,
+        lng: c.lng,
+        kind: members.some((s) => s.kind === "factory")
+          ? "factory"
+          : "warehouse",
+      };
+    });
+  };
   const applySites = () => {
     if (!globe || !pendingSites) return;
-    globe.setSites(pendingSites.sites);
+    const markers = markerList();
+    globe.setSites(markers);
     const items = [];
-    for (const site of pendingSites.sites) {
+    for (const site of markers) {
       const el = labelEls.get(site.id);
       const anchor = globe.anchors.get(site.id);
       if (el && anchor) {
@@ -165,12 +219,10 @@ export function createTwinEngine(
     last = now;
     clock += dt;
 
-    // Auto-downscale: if the GPU (or software GL in CI) can't keep up, drop to
-    // DPR 1 and half the dots once, instead of staying slow forever.
-    if (!downscaled) {
-      slowStreak = frameMs > SLOW_FRAME_MS ? slowStreak + 1 : 0;
-      if (slowStreak >= SLOW_FRAMES_BEFORE_DOWNSCALE) downscale();
-    }
+    // Auto quality: step down when the GPU (or software GL) cannot keep up,
+    // and back up (to the detected ceiling) once it has had room for a while.
+    // Inert after a manual choice.
+    governor.sample(frameMs, now, tier, cap, mode === "auto" && !switching);
 
     fpsTimes.push(now);
     while (fpsTimes.length && now - fpsTimes[0] > 1000) fpsTimes.shift();
@@ -188,7 +240,7 @@ export function createTwinEngine(
       // Same clock as the state frames (performance.now), see applyState()
       siteScene?.update(performance.now());
     }
-    renderer.render(scene, camera);
+    pipeline.render(dt, now, paused);
     labels.update(width, height);
     if (perfLog) perfLog.push([frameMs, performance.now() - cpuStart]);
   };
@@ -196,22 +248,50 @@ export function createTwinEngine(
   const emptyState = () => ({
     mode: "globe",
     siteId: null,
+    cityId: null,
     siteKind: null,
     focusId: null,
     tweening: false,
   });
 
-  function downscale() {
-    downscaled = true;
-    maxDpr = 1;
-    renderer.setPixelRatio(1);
-    globe.setDensity(0.5);
-    resize();
+  // ---- quality tiers ---------------------------------------------------------------
+  // mode: the user's choice (auto | high | medium | low); tier: what renders
+  // now; cap: the highest tier auto may use (the detected one)
+  let mode = "auto";
+  let tier = "low";
+  let cap = detectTier(renderer, reducedMotion);
+  let switching = false;
+  let fellBack = false;
+  let userChoseQuality = false;
+  const governor = createGovernor({
+    onChange: (next) => {
+      applyTier(next);
+    },
+  });
+
+  // Applies a tier: DPR and globe density here, composer / shadows / decals in
+  // the pipeline. Safe to call repeatedly; the newest call wins.
+  async function applyTier(target) {
+    switching = true;
+    try {
+      const got = await pipeline.setTier(target);
+      if (disposed) return;
+      tier = got;
+      if (got !== target && target !== "low") cap = got; // composer failed
+      const cfg = tierConfig(got);
+      renderer.setPixelRatio(Math.min(deviceDpr, cfg.dpr));
+      globe?.setDensity(cfg.density);
+      shipments?.setTier(got);
+      resize();
+    } finally {
+      switching = false;
+      governor.reset(performance.now());
+    }
   }
 
   const start = () => {
     last = 0; // avoid counting the hidden period as one huge slow frame
-    slowStreak = 0;
+    governor.reset(performance.now());
     renderer.setAnimationLoop(tick);
   };
   const stop = () => renderer.setAnimationLoop(null);
@@ -239,15 +319,30 @@ export function createTwinEngine(
   // Scene swap, called by the rig at the midpoint of the fade. The globe group
   // stays built (only hidden); the site scene is rebuilt per entry.
   function swapScene(to, siteId) {
+    lastClick = null;
     setHover(null);
     setNodeHover(null);
     setShipmentHover(null);
-    shipments?.setActive(to !== "site");
+    shipments?.setActive(to === "region");
     siteScene?.dispose();
     siteScene = null;
     siteKind = null;
     siteSceneId = null;
-    if (to === "site") {
+    if (to === "campus") {
+      siteScene = buildCampus(siteId);
+      siteKind = "campus";
+      siteSceneId = siteId;
+      if (paused) siteScene.update(performance.now());
+      scene.add(siteScene.group);
+      globe.group.visible = false;
+      pipeline.enterSite(siteScene);
+      fadeEl.style.background = pipeline.fadeColor("site");
+      labels.clear();
+      applyNodeLabels();
+      // ~300 m across: a wider clip range than a floor
+      camera.near = 1;
+      camera.far = 1200;
+    } else if (to === "site") {
       const factorySite = factorySites.get(siteId);
       if (factorySite) {
         siteScene = createFactoryScene({ site: factorySite, bridge });
@@ -270,6 +365,9 @@ export function createTwinEngine(
       if (paused) siteScene.update(performance.now());
       scene.add(siteScene.group);
       globe.group.visible = false;
+      // Studio lights, shadow fit, background and quality of the site
+      pipeline.enterSite(siteScene);
+      fadeEl.style.background = pipeline.fadeColor("site");
       labels.clear();
       applyNodeLabels();
       // Metre-scale scene: widen the clip range
@@ -277,6 +375,8 @@ export function createTwinEngine(
       camera.far = 400;
     } else {
       globe.group.visible = true;
+      pipeline.enterGlobe();
+      fadeEl.style.background = pipeline.fadeColor("globe");
       if (paused) shipments?.update(0, camera);
       camera.near = 0.1;
       camera.far = 50;
@@ -288,7 +388,7 @@ export function createTwinEngine(
   // Factory floor labels (areas, lines, cells, quay/apron): the elements are
   // rendered by the view; the scene supplies anchors and level of detail.
   function applyNodeLabels() {
-    const f = factory();
+    const f = nodeScene();
     if (!f) return;
     const items = [];
     for (const n of f.labelNodes()) {
@@ -296,6 +396,49 @@ export function createTwinEngine(
       if (el) items.push({ ...n, el, flat: true });
     }
     labels.setItems(items);
+  }
+
+  // The campus of a city: its buildings sized by their content, the quay and
+  // apron from the city's capabilities, the pad props of the loading shipments
+  function buildCampus(cityId) {
+    const city = cityList.find((c) => c.id === cityId) || {
+      id: cityId,
+      caps: {},
+      site_ids: [...siteCity].filter(([, c]) => c === cityId).map(([s]) => s),
+    };
+    const sites = new Map((pendingSites?.sites || []).map((s) => [s.id, s]));
+    const buildings = city.site_ids.map((id) => {
+      const kind = sites.get(id)?.kind === "factory" ? "factory" : "warehouse";
+      const nodes = [...nodeIndex.values()].filter((n) => n.site_id === id);
+      const lay = (kind === "factory" ? factorySites.get(id) : layouts.get(id))
+        ?.layout;
+      const b = {
+        id,
+        kind,
+        cells:
+          nodes.filter((n) => n.level === "cell").length || lay?.cells?.length,
+        lines: nodes.filter((n) => n.level === "line").length,
+        docks: lay?.docks?.length || undefined,
+      };
+      // A warehouse is as big as its racks and docks plus the aisle margins
+      if (kind === "warehouse" && lay?.racks?.length) {
+        const xs = lay.racks.map((r) => r.x);
+        const zs = lay.racks.map((r) => r.z);
+        b.w = Math.round(Math.max(...xs) - Math.min(...xs) + 8 + 10);
+        b.d = Math.round(Math.max(...zs) - Math.min(...zs) + 6 + 10);
+      }
+      return b;
+    });
+    const s = createCampusScene({ city, buildings, bridge });
+    s.setStatus(buildingStatus);
+    s.highlight(selectedBuilding);
+    s.setPadLoading(campusPadLoading(city), false);
+    return s;
+  }
+  // Loading shipments of every plant of the city (a pad is shared)
+  function campusPadLoading(city) {
+    const c = city || cityList.find((x) => x.id === siteSceneId);
+    return (c?.site_ids || []).flatMap((id) => padLoading[id] || []);
   }
 
   // Initial live state from the snapshot (first frame / after a resync), so
@@ -321,6 +464,7 @@ export function createTwinEngine(
   }
 
   const inSite = () => !!siteScene && rig.state().mode === "site";
+  const inCampus = () => !!siteScene && rig.state().mode === "campus";
 
   // Picking: a click counts only if the pointer moved < 5 px (otherwise it was
   // a drag-rotate). The sea sphere is raycast too so markers on the far side
@@ -362,7 +506,7 @@ export function createTwinEngine(
   // Hover state for factory cells (node id); same shape as the rack hover
   function setNodeHover(id, clientX = 0, clientY = 0) {
     if (id !== hoveredNode) {
-      factory()?.hoverNode(id);
+      nodeScene()?.hoverNode(id);
       hoveredNode = id;
       canvas.style.cursor = id ? "pointer" : "grab";
     }
@@ -400,9 +544,31 @@ export function createTwinEngine(
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
-    if (moved >= CLICK_DRAG_PX) return;
+    if (moved >= CLICK_DRAG_PX) {
+      lastClick = null; // a drag between two clicks breaks the double-click
+      return;
+    }
     const s = rig?.state();
     if (!s || s.tweening) return;
+    if (inCampus()) {
+      const hit = pickRackAt(e.clientX, e.clientY);
+      const now = performance.now();
+      // A second click on the same building within the window enters it;
+      // anything else (empty ground, another building) restarts the pair
+      if (
+        hit &&
+        lastClick &&
+        lastClick.id === hit &&
+        now - lastClick.t < DOUBLE_CLICK_MS
+      ) {
+        lastClick = null;
+        onBuildingEnter?.(hit);
+      } else {
+        lastClick = hit ? { id: hit, t: now } : null;
+        if (hit) onBuildingClick?.(hit);
+      }
+      return;
+    }
     if (inSite()) {
       const hit = pickRackAt(e.clientX, e.clientY);
       if (siteKind === "factory") {
@@ -423,12 +589,13 @@ export function createTwinEngine(
     if (e.buttons || !rig) return;
     const s = rig.state();
     if (s.tweening) return;
-    if (inSite()) {
+    if (inSite() || inCampus()) {
       const now = performance.now();
       if (now - lastMove < HOVER_THROTTLE_MS) return;
       lastMove = now;
       const hit = pickRackAt(e.clientX, e.clientY);
-      if (siteKind === "factory") setNodeHover(hit, e.clientX, e.clientY);
+      if (siteKind === "factory" || siteKind === "campus")
+        setNodeHover(hit, e.clientX, e.clientY);
       else setHover(hit, e.clientX, e.clientY);
       return;
     }
@@ -443,7 +610,10 @@ export function createTwinEngine(
     canvas.style.cursor = siteHit || hoveredShipment ? "pointer" : "grab";
     if (siteHit !== hoveredSiteId) {
       hoveredSiteId = siteHit;
-      labels.setPriority(selectedSiteId, hoveredSiteId);
+      labels.setPriority(
+        siteCity.get(selectedSiteId) || selectedSiteId,
+        hoveredSiteId,
+      );
     }
   };
   const onPointerLeave = () => {
@@ -452,7 +622,7 @@ export function createTwinEngine(
     setShipmentHover(null);
     if (hoveredSiteId) {
       hoveredSiteId = null;
-      labels.setPriority(selectedSiteId, null);
+      labels.setPriority(siteCity.get(selectedSiteId) || selectedSiteId, null);
     }
   };
   canvas.addEventListener("pointerdown", onPointerDown);
@@ -474,6 +644,7 @@ export function createTwinEngine(
     scene.add(globe.group);
     shipments = createShipmentLayer({ bridge });
     globe.group.add(shipments.group);
+    shipments.setTier(tier);
     if (pendingShipments.size)
       shipments.setShipments([...pendingShipments.values()]);
     rig = createCameraRig({
@@ -488,8 +659,11 @@ export function createTwinEngine(
       onChange: (s) => onStateChange?.(s),
     });
     if (pendingSites) rig.setSites(pendingSites.sites);
-    if (downscaled) globe.setDensity(0.5);
+    if (cityList.length) rig.setCities(cityList);
+    globe.setDensity(tierConfig(tier).density);
+    pipeline.enterGlobe();
     resize();
+    // Only the cell-state colours follow the theme now; scenes re-tint them
     bridge.onChange(() => {
       globe?.applyTheme();
       shipments?.applyTheme();
@@ -503,6 +677,8 @@ export function createTwinEngine(
 
   function setSites(sites, els) {
     pendingSites = { sites };
+    siteCity.clear();
+    for (const s of sites) siteCity.set(s.id, s.city || s.id);
     rig?.setSites(sites);
     labelEls = els || new Map();
     applySites();
@@ -547,6 +723,8 @@ export function createTwinEngine(
     shipments?.dispose();
     shipments = null;
     globe?.dispose();
+    // Composer, passes, PMREM target, shadow maps and the background meshes
+    pipeline.dispose();
     scene.traverse((obj) => {
       obj.geometry?.dispose();
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -573,16 +751,20 @@ export function createTwinEngine(
   // DEV-only debug hook for browser verification
   const debugApi = {
     // Renders once, then samples the drawing buffer in the same task (before
-    // the browser clears it) to prove the canvas is not blank.
+    // the browser clears it) to prove the canvas is not blank. The canvas is
+    // opaque now, so the in-scene background is hidden over a black clear: a
+    // pixel counts as "scene" when any channel is above zero.
     snapshot() {
       if (!globe) return { ready: false };
       globe.update(0, clock);
-      renderer.render(scene, camera);
       const gl = renderer.getContext();
       const w = gl.drawingBufferWidth;
       const h = gl.drawingBufferHeight;
       const px = new Uint8Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      pipeline.withoutBackground(() => {
+        pipeline.render(0, performance.now(), true);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      });
       let covered = 0;
       let sampled = 0;
       const colors = new Set();
@@ -591,8 +773,7 @@ export function createTwinEngine(
         for (let x = 0; x < w; x += stride) {
           const i = (y * w + x) * 4;
           sampled++;
-          // Transparent clear means alpha 0 == background
-          if (px[i + 3] > 0) {
+          if (px[i] | px[i + 1] | px[i + 2]) {
             covered++;
             colors.add(
               ((px[i] >> 4) << 8) | ((px[i + 1] >> 4) << 4) | (px[i + 2] >> 4),
@@ -607,14 +788,65 @@ export function createTwinEngine(
         height: h,
         nonBackgroundFraction: +(covered / sampled).toFixed(4),
         distinctColors: colors.size,
-        downscaled,
+        tier,
         landPoints: globe.landCount,
         markers: globe.hitTargets.length,
       };
     },
+    // Mean colour of the 5x5 pixels at a fractional canvas position (0..1,
+    // y down), from the last drawn frame; for background / theme comparisons.
+    // Renders one frame in the same task so the buffer is readable.
+    pixel(fx, fy) {
+      const gl = renderer.getContext();
+      const w = gl.drawingBufferWidth;
+      const h = gl.drawingBufferHeight;
+      pipeline.render(0, performance.now(), true);
+      const x = Math.min(w - 5, Math.max(0, Math.round(fx * w) - 2));
+      const y = Math.min(h - 5, Math.max(0, Math.round((1 - fy) * h) - 2));
+      const px = new Uint8Array(5 * 5 * 4);
+      gl.readPixels(x, y, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const sum = [0, 0, 0];
+      for (let i = 0; i < 25; i++)
+        for (let c = 0; c < 3; c++) sum[c] += px[i * 4 + c];
+      return sum.map((v) => Math.round(v / 25));
+    },
+    // Synchronous throughput of the current tier, NOT limited by vsync: renders
+    // `n` frames back to back and waits for the GPU with a 1-pixel readback.
+    // `shadows: true` refreshes the shadow map on every frame (the worst case;
+    // normally it refreshes at 20 / 10 Hz). Returns ms per frame (CPU + GPU).
+    bench(n = 60, shadows = false) {
+      const gl = renderer.getContext();
+      const px = new Uint8Array(4);
+      pipeline.render(0, performance.now(), true); // warm up (compiles)
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) {
+        if (shadows) pipeline.requestShadowUpdate();
+        pipeline.render(0.016, performance.now(), false);
+      }
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return +((performance.now() - t0) / n).toFixed(2);
+    },
+    // DEV: feed `n` synthetic frames of `ms` each to the auto-quality governor
+    // (the real wiring: it may call applyTier), starting at `t` (ms).
+    simulateFrames(n, ms, t = performance.now()) {
+      for (let i = 0; i < n; i++) {
+        t += ms;
+        governor.sample(ms, t, tier, cap, mode === "auto" && !switching);
+      }
+      return { mode, tier };
+    },
+    // Set / read the render quality. quality() -> {mode, tier}; quality('high')
+    // chooses a tier manually, quality('auto') hands control back.
+    async quality(next) {
+      if (next) await api.setQuality(next);
+      return api.getQuality();
+    },
     // Client coordinates of a marker / rack, so tests can use a real mouse
     markerScreen(siteId) {
-      const hit = globe?.hitTargets.find((h) => h.userData.siteId === siteId);
+      // Markers are per city: a site id resolves to its city's marker
+      const city = siteCity.get(siteId) || siteId;
+      const hit = globe?.hitTargets.find((h) => h.userData.siteId === city);
       if (!hit) return null;
       globe.group.updateWorldMatrix(true, true);
       camera.updateMatrixWorld();
@@ -648,13 +880,52 @@ export function createTwinEngine(
       return rig.whenIdle();
     },
     selected: () => debugExtras?.selected?.() ?? null,
+    // DEV: canvas rect, its share of the window and the open panels (view hook)
+    layout: () => debugExtras?.layout?.() ?? null,
     selectedShipment: () => debugExtras?.selectedShipment?.() ?? null,
     hierarchy: () => debugExtras?.hierarchy?.() ?? null,
-    flyTo(siteId) {
-      // Same path as a marker click
-      if (onSiteClick) onSiteClick(siteId);
+    // "Go to this site": open its city campus, then select the building (the
+    // floor is entered with enterBuilding)
+    async flyTo(siteId) {
+      const city = siteCity.get(siteId) || siteId;
+      // The view's handlers are async (a floor may be fetched first): wait
+      // for them before waiting for the camera
+      if (onSiteClick) await onSiteClick(city);
+      else api.enterCampus(city);
+      await rig.whenIdle();
+      if (onBuildingClick) await onBuildingClick(siteId);
+      return rig.whenIdle();
+    },
+    // Same path as a double-click on the building (campus) or the Enter key
+    async enterBuilding(siteId) {
+      if (onBuildingEnter) await onBuildingEnter(siteId);
       else api.enter(siteId);
       return rig.whenIdle();
+    },
+    // Same path as a click on the city's globe marker
+    async flyToCity(cityId) {
+      if (onSiteClick) await onSiteClick(cityId);
+      else api.enterCampus(cityId);
+      return rig.whenIdle();
+    },
+    // Client coordinates of a campus building (a point on its south face)
+    buildingScreen(siteId) {
+      const c = campus();
+      if (!c || !c.nodePosition(siteId, v3)) return null;
+      c.group.updateWorldMatrix(true, true);
+      camera.updateMatrixWorld();
+      return toClient(v3);
+    },
+    // Campus facts: buildings, draw calls, pad props
+    campus() {
+      const c = campus();
+      return c
+        ? {
+            cityId: siteSceneId,
+            ...c.stats(),
+            buildingIds: c.buildings.map((b) => b.id),
+          }
+        : null;
     },
     back() {
       api.goGlobe();
@@ -677,7 +948,7 @@ export function createTwinEngine(
           ? {
               [siteSceneId]: (list || []).map((x) => ({
                 ...x,
-                endAt: x.endAt ?? now + (x.ms ?? 8000),
+                endAt: x.endAt ?? now + (x.ms ?? 60000),
               })),
             }
           : {},
@@ -737,7 +1008,8 @@ export function createTwinEngine(
             cpu: stat(1),
             calls: render.calls,
             triangles: render.triangles,
-            downscaled,
+            tier,
+            mode,
           });
         }, ms),
       );
@@ -749,6 +1021,22 @@ export function createTwinEngine(
       target: globe?.controls.target.toArray().map((v) => +v.toFixed(2)),
       aspect: +camera.aspect.toFixed(3),
     }),
+    // DEV: put the camera at `pos` looking at `target` (metres), for
+    // repeatable screenshots; the orbit controls keep working from there
+    setCamera(pos, target) {
+      if (!globe) return false;
+      globe.controls.target.set(...target);
+      camera.position.set(...pos);
+      camera.lookAt(globe.controls.target);
+      globe.controls.update(0);
+      return true;
+    },
+    // DEV: feed rack stock changes ([[rackId, qty, status]]) through the same
+    // call the live frames use (re-stocks the pallets, lights the tag, flashes)
+    injectRacks(list) {
+      warehouse()?.applyRacks(list);
+      return !!warehouse();
+    },
     pickRack(idOrSku) {
       const rack = warehouse()?.find(idOrSku);
       if (!rack) return false;
@@ -780,6 +1068,12 @@ export function createTwinEngine(
         lamps: f.debugLamps(),
       };
     },
+    // Dock fleet (factory floor or campus): visits, trucks, shuttles, pallets;
+    // dockCall("inbound" | "outbound" | bay id) forces a visit now
+    dock: () => siteScene?.dockDebug?.() ?? null,
+    dockCall: (what) => siteScene?.dockCall?.(what),
+    dockSeek: (id, seconds) => siteScene?.dockSeek?.(id, seconds),
+    dockPallet: () => siteScene?.queuePallet?.() ?? null,
     // Feed a synthetic `fac` frame for one factory through the real code path
     // (useTwin's store, then the entered scene): e.g. force a cell down
     injectFactoryFrame: (siteId, fac) =>
@@ -794,23 +1088,35 @@ export function createTwinEngine(
       return {
         warehouse: siteKind === "warehouse",
         factory: siteKind === "factory",
+        campus: siteKind === "campus",
         sceneChildren: scene.children.length,
         geometries: memory.geometries,
         textures: memory.textures,
         calls: render.calls,
+        // Whole frame: shadow pass, gbuffer, bloom and output included (the
+        // counters are reset once per frame, not per render() call)
+        drawCalls: render.calls,
         triangles: render.triangles,
         points: render.points,
+        tier,
+        mode,
+        passes: pipeline.passes,
+        pipeline: pipeline.info(),
         liveEngines,
         // Cargo layer: 3 instanced meshes + 1 lane LineSegments + a ring
-        shipmentMeshes: shipments ? 3 : 0,
+        shipmentMeshes: shipments ? 3 : 0, // drawn per frame (near or far level)
         shipmentLanes: shipments ? 1 : 0,
         shipments: shipments?.count() ?? 0,
-        // Live layer (vehicles + trucks) is one instanced mesh in the warehouse group
-        liveMeshes: warehouse() ? 1 : 0,
+        // Live layer (vehicles, trucks, workers, lamps): one instanced mesh per
+        // prototype in the warehouse group
+        liveMeshes: warehouse()?.stats().liveMeshes ?? 0,
         // Factory floor draw calls (floor, grid, walls, plates, pads, docks,
         // machines, lamps, conveyors, items, 3 arms, workers x2, AGVs,
         // beacons, technician links, + outline)
         factoryMeshes: factory()?.stats().drawCalls ?? 0,
+        // Campus scene meshes (yard, statics, trees, lamps, beacons, proxy,
+        // outlines, AO decals, pad props)
+        campusMeshes: campus()?.stats().drawCalls ?? 0,
       };
     },
   };
@@ -865,6 +1171,9 @@ export function createTwinEngine(
       padLoading = map || {};
       if (siteKind === "factory")
         siteScene.setPadLoading(padLoading[siteSceneId] || [], true);
+      // A campus shows the pad props of every plant of its city
+      else if (siteKind === "campus")
+        siteScene.setPadLoading(campusPadLoading(), true);
     },
     // Cargo shipments. setShipments seeds/resyncs the active list (snapshot);
     // applyShipmentFrame takes the `sh` / `sn` parts of a state frame.
@@ -892,9 +1201,32 @@ export function createTwinEngine(
         rig.faceLatLng(() => shipments?.latLngOf(id) || null);
       });
     },
+    // A live feed event: a finished pallet of the entered factory is queued for
+    // the next outbound dock truck (the factory stream carries no truck data)
+    noteEvent(ev) {
+      if (
+        siteKind === "factory" &&
+        ev?.site === siteSceneId &&
+        ev.type === "production.pallet_ready"
+      )
+        siteScene.queuePallet?.();
+    },
     // Marker pulse on the globe when an event for a site arrives
     pulseSite(id, alert = false) {
-      globe?.pulse(id, alert);
+      globe?.pulse(siteCity.get(id) || id, alert); // the marker is the city's
+    },
+    // One marker per city: [{ id, name, lat, lng, caps, site_ids }]
+    setCities(list) {
+      cityList = list || [];
+      rig?.setCities(cityList);
+      applySites();
+    },
+    // Open the campus of a city; a selected building keeps its outline
+    enterCampus: (city) => afterReady(() => rig.enterCampus(city)),
+    // Per-building status for the campus beacons: { siteId: { down } }
+    setCampusStatus(map) {
+      buildingStatus = map || {};
+      campus()?.setStatus(buildingStatus);
     },
     flyTo: (id) => afterReady(() => rig.enter(id)),
     enter: (id) => afterReady(() => rig.enter(id)),
@@ -906,7 +1238,7 @@ export function createTwinEngine(
       wh?.hoverRack(idOrSku ? wh.find(idOrSku) : null);
     },
     // Lighten one factory machine (the cell list's hover / focus)
-    hoverNode: (id) => factory()?.hoverNode(id || null),
+    hoverNode: (id) => nodeScene()?.hoverNode(id || null),
     // A factory's snapshot site (layout + live block); needed before entering
     setFactorySite(site) {
       if (site?.id) factorySites.set(site.id, site);
@@ -931,11 +1263,18 @@ export function createTwinEngine(
       for (const n of list) nodeIndex.set(n.id, n);
     },
     // Fly to any hierarchy node; the latest command wins (see cameraRig)
-    goToNode(id) {
+    // `enter`: a site node opens its floor instead of just its campus
+    goToNode(id, { enter = false } = {}) {
+      if (typeof id === "string" && id.startsWith("city:")) {
+        afterReady(() =>
+          rig.goTo({ id, level: "city", cityId: id.slice(5), siteId: null }),
+        );
+        return;
+      }
       const n = nodeIndex.get(id);
       if (!n) return;
       afterReady(() =>
-        rig.goTo({ id: n.id, level: n.level, siteId: n.site_id }),
+        rig.goTo({ id: n.id, level: n.level, siteId: n.site_id, enter }),
       );
     },
     // Pan the camera to a quay / apron of the entered factory
@@ -950,10 +1289,41 @@ export function createTwinEngine(
     // Label priority: the selected site's label is never hidden by overlaps
     setSelectedSite(id) {
       selectedSiteId = id;
-      labels.setPriority(selectedSiteId, hoveredSiteId);
+      // On the globe the labels are per city; the campus outlines a building
+      labels.setPriority(siteCity.get(id) || id, hoveredSiteId);
+      selectedBuilding = id;
+      campus()?.highlight(id);
     },
     state: () => rig?.state() || emptyState(),
+    // Re-measure the host after a layout change the ResizeObserver may not
+    // see yet (e.g. the app header hidden); safe to call at any time
+    resize() {
+      if (!disposed) resize();
+    },
+    // Render quality: mode is auto | high | medium | low. Manual modes fix the
+    // tier (and the governor stays out); auto starts from the detected tier
+    // and may move down and back up to it. Resolves once the tier is applied.
+    async setQuality(next) {
+      if (disposed || !QUALITY_MODES.includes(next)) return;
+      userChoseQuality = true;
+      fellBack = false;
+      mode = next;
+      cap = next === "auto" ? detectTier(renderer, reducedMotion) : next;
+      const target = next === "auto" ? cap : next;
+      if (target === tier && !switching) return;
+      await applyTier(target);
+    },
+    getQuality: () => ({
+      mode,
+      tier: fellBack && tier === "low" ? "low" : tier,
+    }),
     dispose,
   };
+  // Start in the detected tier, unless the owner chooses one right away (the
+  // view applies the saved choice in the same tick): a saved Low must never
+  // download the post-processing chunk first
+  queueMicrotask(() => {
+    if (!userChoseQuality && !disposed) applyTier(cap);
+  });
   return api;
 }

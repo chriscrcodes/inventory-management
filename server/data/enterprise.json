@@ -510,6 +510,642 @@
      ]
     }
    ]
+  },
+  {
+   "id": "sz2",
+   "name": "Shenzhen Plant 2",
+   "city": "sz",
+   "city_name": "Shenzhen",
+   "restock_origin": false,
+   "country": "CN",
+   "lat": 22.66,
+   "lng": 113.83,
+   "tz": "Asia/Shanghai",
+   "caps": {
+    "port": false,
+    "airfield": true
+   },
+   "truck_group": "asia-cn",
+   "categories": [
+    "Circuit Boards",
+    "Controllers"
+   ],
+   "areas": [
+    {
+     "id": "smt",
+     "name": "SMT Assembly",
+     "category": "Circuit Boards",
+     "lines": [
+      {
+       "id": "smt1",
+       "name": "SMT Line 1",
+       "cells": [
+        {
+         "id": "loader",
+         "name": "Board Loader",
+         "cls": "board_loader"
+        },
+        {
+         "id": "printer",
+         "name": "Stencil Printer",
+         "cls": "stencil_printer"
+        },
+        {
+         "id": "pnp",
+         "name": "Pick-and-Place",
+         "cls": "pick_and_place"
+        },
+        {
+         "id": "reflow",
+         "name": "Reflow Oven",
+         "cls": "reflow_oven"
+        },
+        {
+         "id": "aoi",
+         "name": "AOI",
+         "cls": "aoi"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ctl",
+     "name": "Controller Assembly",
+     "category": "Controllers",
+     "lines": [
+      {
+       "id": "ctl1",
+       "name": "Controller Line 1",
+       "cells": [
+        {
+         "id": "flash",
+         "name": "Firmware Flash",
+         "cls": "firmware_flash"
+        },
+        {
+         "id": "robot",
+         "name": "Assembly Robot",
+         "cls": "assembly_robot"
+        },
+        {
+         "id": "test",
+         "name": "Functional Test",
+         "cls": "functional_test"
+        },
+        {
+         "id": "labeler",
+         "name": "Final Labeler",
+         "cls": "final_labeler"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "pack",
+     "name": "Packing and Shipping",
+     "category": null,
+     "lines": [
+      {
+       "id": "pack1",
+       "name": "Pack Line 1",
+       "cells": [
+        {
+         "id": "packer",
+         "name": "Case Packer",
+         "cls": "case_packer"
+        },
+        {
+         "id": "palletizer",
+         "name": "Palletizer",
+         "cls": "palletizer"
+        },
+        {
+         "id": "staging",
+         "name": "Dock Staging",
+         "cls": "dock_staging"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "mat",
+     "name": "Materials and Maintenance",
+     "category": null,
+     "lines": [
+      {
+       "id": "store",
+       "name": "Material Store",
+       "cells": [
+        {
+         "id": "reels",
+         "name": "Reel Rack",
+         "cls": "reel_rack"
+        },
+        {
+         "id": "charger",
+         "name": "AGV Charger",
+         "cls": "agv_charger"
+        }
+       ]
+      },
+      {
+       "id": "shop",
+       "name": "Maintenance Shop",
+       "cells": [
+        {
+         "id": "bench",
+         "name": "Maintenance Bench",
+         "cls": "maintenance_bench"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sz3",
+   "name": "Shenzhen Test Hub",
+   "city": "sz",
+   "city_name": "Shenzhen",
+   "restock_origin": false,
+   "country": "CN",
+   "lat": 22.62,
+   "lng": 113.79,
+   "tz": "Asia/Shanghai",
+   "caps": {
+    "port": false,
+    "airfield": false
+   },
+   "truck_group": "asia-cn",
+   "categories": [
+    "Sensors",
+    "Power Supplies"
+   ],
+   "areas": [
+    {
+     "id": "cal",
+     "name": "Calibration and Test",
+     "category": "Sensors",
+     "lines": [
+      {
+       "id": "cal1",
+       "name": "Calibration Line 1",
+       "cells": [
+        {
+         "id": "calib_a",
+         "name": "Calibration Station A",
+         "cls": "calibration_station"
+        },
+        {
+         "id": "test_a",
+         "name": "Functional Test A",
+         "cls": "functional_test"
+        },
+        {
+         "id": "calib_b",
+         "name": "Calibration Station B",
+         "cls": "calibration_station"
+        },
+        {
+         "id": "test_b",
+         "name": "Functional Test B",
+         "cls": "functional_test"
+        },
+        {
+         "id": "laser",
+         "name": "Laser Marker",
+         "cls": "laser_marker"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "burn",
+     "name": "Burn-in and Safety Test",
+     "category": "Power Supplies",
+     "lines": [
+      {
+       "id": "burn1",
+       "name": "Burn-in Line 1",
+       "cells": [
+        {
+         "id": "test",
+         "name": "Functional Test",
+         "cls": "functional_test"
+        },
+        {
+         "id": "burnin_a",
+         "name": "Burn-in Chamber A",
+         "cls": "burn_in_chamber"
+        },
+        {
+         "id": "burnin_b",
+         "name": "Burn-in Chamber B",
+         "cls": "burn_in_chamber"
+        },
+        {
+         "id": "hipot",
+         "name": "Hi-Pot Test",
+         "cls": "hipot_test"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "pack",
+     "name": "Packing and Shipping",
+     "category": null,
+     "lines": [
+      {
+       "id": "pack1",
+       "name": "Pack Line 1",
+       "cells": [
+        {
+         "id": "packer",
+         "name": "Case Packer",
+         "cls": "case_packer"
+        },
+        {
+         "id": "palletizer",
+         "name": "Palletizer",
+         "cls": "palletizer"
+        },
+        {
+         "id": "staging",
+         "name": "Dock Staging",
+         "cls": "dock_staging"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "mat",
+     "name": "Materials and Maintenance",
+     "category": null,
+     "lines": [
+      {
+       "id": "store",
+       "name": "Material Store",
+       "cells": [
+        {
+         "id": "reels",
+         "name": "Reel Rack",
+         "cls": "reel_rack"
+        },
+        {
+         "id": "charger",
+         "name": "AGV Charger",
+         "cls": "agv_charger"
+        }
+       ]
+      },
+      {
+       "id": "shop",
+       "name": "Maintenance Shop",
+       "cells": [
+        {
+         "id": "bench",
+         "name": "Maintenance Bench",
+         "cls": "maintenance_bench"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "wro2",
+   "name": "Wroclaw Plant 2",
+   "city": "wro",
+   "city_name": "Wroclaw",
+   "restock_origin": false,
+   "country": "PL",
+   "lat": 51.12,
+   "lng": 16.91,
+   "tz": "Europe/Warsaw",
+   "caps": {
+    "port": false,
+    "airfield": false
+   },
+   "truck_group": "eu",
+   "categories": [
+    "Controllers",
+    "Power Supplies"
+   ],
+   "areas": [
+    {
+     "id": "psu",
+     "name": "Power Supply Assembly",
+     "category": "Power Supplies",
+     "lines": [
+      {
+       "id": "psu1",
+       "name": "PSU Line 1",
+       "cells": [
+        {
+         "id": "winder",
+         "name": "Coil Winder",
+         "cls": "coil_winder"
+        },
+        {
+         "id": "insertion",
+         "name": "Component Insertion",
+         "cls": "component_insertion"
+        },
+        {
+         "id": "wave",
+         "name": "Wave Solder",
+         "cls": "wave_solder"
+        },
+        {
+         "id": "hipot",
+         "name": "Hi-Pot Test",
+         "cls": "hipot_test"
+        }
+       ]
+      },
+      {
+       "id": "psu2",
+       "name": "PSU Line 2",
+       "cells": [
+        {
+         "id": "winder",
+         "name": "Coil Winder",
+         "cls": "coil_winder"
+        },
+        {
+         "id": "wave",
+         "name": "Wave Solder",
+         "cls": "wave_solder"
+        },
+        {
+         "id": "burnin",
+         "name": "Burn-in Chamber",
+         "cls": "burn_in_chamber"
+        },
+        {
+         "id": "hipot",
+         "name": "Hi-Pot Test",
+         "cls": "hipot_test"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ctl",
+     "name": "Controller Assembly",
+     "category": "Controllers",
+     "lines": [
+      {
+       "id": "ctl1",
+       "name": "Controller Line 1",
+       "cells": [
+        {
+         "id": "flash",
+         "name": "Firmware Flash",
+         "cls": "firmware_flash"
+        },
+        {
+         "id": "coating",
+         "name": "Conformal Coating",
+         "cls": "conformal_coating"
+        },
+        {
+         "id": "test",
+         "name": "Functional Test",
+         "cls": "functional_test"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "pack",
+     "name": "Packing and Shipping",
+     "category": null,
+     "lines": [
+      {
+       "id": "pack1",
+       "name": "Pack Line 1",
+       "cells": [
+        {
+         "id": "packer",
+         "name": "Case Packer",
+         "cls": "case_packer"
+        },
+        {
+         "id": "palletizer",
+         "name": "Palletizer",
+         "cls": "palletizer"
+        },
+        {
+         "id": "staging",
+         "name": "Dock Staging",
+         "cls": "dock_staging"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "mat",
+     "name": "Materials and Maintenance",
+     "category": null,
+     "lines": [
+      {
+       "id": "store",
+       "name": "Material Store",
+       "cells": [
+        {
+         "id": "reels",
+         "name": "Reel Rack",
+         "cls": "reel_rack"
+        },
+        {
+         "id": "charger",
+         "name": "AGV Charger",
+         "cls": "agv_charger"
+        }
+       ]
+      },
+      {
+       "id": "shop",
+       "name": "Maintenance Shop",
+       "cells": [
+        {
+         "id": "bench",
+         "name": "Maintenance Bench",
+         "cls": "maintenance_bench"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "tij2",
+   "name": "Tijuana Plant 2",
+   "city": "tij",
+   "city_name": "Tijuana",
+   "restock_origin": false,
+   "country": "MX",
+   "lat": 32.56,
+   "lng": -116.95,
+   "tz": "America/Tijuana",
+   "caps": {
+    "port": false,
+    "airfield": false
+   },
+   "truck_group": "na",
+   "categories": [
+    "Controllers",
+    "Sensors"
+   ],
+   "areas": [
+    {
+     "id": "ctl",
+     "name": "Controller Assembly",
+     "category": "Controllers",
+     "lines": [
+      {
+       "id": "ctl1",
+       "name": "Controller Line 1",
+       "cells": [
+        {
+         "id": "flash",
+         "name": "Firmware Flash",
+         "cls": "firmware_flash"
+        },
+        {
+         "id": "coating",
+         "name": "Conformal Coating",
+         "cls": "conformal_coating"
+        },
+        {
+         "id": "robot",
+         "name": "Assembly Robot",
+         "cls": "assembly_robot"
+        },
+        {
+         "id": "test",
+         "name": "Functional Test",
+         "cls": "functional_test"
+        },
+        {
+         "id": "labeler",
+         "name": "Final Labeler",
+         "cls": "final_labeler"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "sensor",
+     "name": "Sensor Assembly and Test",
+     "category": "Sensors",
+     "lines": [
+      {
+       "id": "sensor1",
+       "name": "Sensor Line 1",
+       "cells": [
+        {
+         "id": "dispenser",
+         "name": "Dispenser",
+         "cls": "dispenser"
+        },
+        {
+         "id": "dieattach",
+         "name": "Die-Attach Robot",
+         "cls": "die_attach_robot"
+        },
+        {
+         "id": "calib",
+         "name": "Calibration Station",
+         "cls": "calibration_station"
+        },
+        {
+         "id": "test",
+         "name": "Functional Test",
+         "cls": "functional_test"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "pack",
+     "name": "Packing and Shipping",
+     "category": null,
+     "lines": [
+      {
+       "id": "pack1",
+       "name": "Pack Line 1",
+       "cells": [
+        {
+         "id": "packer",
+         "name": "Case Packer",
+         "cls": "case_packer"
+        },
+        {
+         "id": "palletizer",
+         "name": "Palletizer",
+         "cls": "palletizer"
+        },
+        {
+         "id": "staging",
+         "name": "Dock Staging",
+         "cls": "dock_staging"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "mat",
+     "name": "Materials and Maintenance",
+     "category": null,
+     "lines": [
+      {
+       "id": "store",
+       "name": "Material Store",
+       "cells": [
+        {
+         "id": "reels",
+         "name": "Reel Rack",
+         "cls": "reel_rack"
+        },
+        {
+         "id": "charger",
+         "name": "AGV Charger",
+         "cls": "agv_charger"
+        }
+       ]
+      },
+      {
+       "id": "shop",
+       "name": "Maintenance Shop",
+       "cells": [
+        {
+         "id": "bench",
+         "name": "Maintenance Bench",
+         "cls": "maintenance_bench"
+        }
+       ]
+      }
+     ]
+    }
+   ]
   }
  ]
 }
